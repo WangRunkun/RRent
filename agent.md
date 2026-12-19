@@ -1,22 +1,24 @@
 # RRent 项目协作与开发规范（agent.md）
 
-本文档用于指导后续参与本仓库开发与维护的 AI Agent 和开发者，确保产品规则、代码架构与 Git 版本历史保持清晰可回溯。
+本文档用于指导后续参与本仓库开发与维护的 AI Agent 和开发者，确保产品规则、代码架构、进度日志与 Git 版本历史保持清晰可回溯。
 
 ---
 
-## 一、Git 版本管理铁律（必须遵守）
+## 一、Git 版本管理与进度记录铁律（必须遵守）
 
 1. **每次版本大更新后必须提交一次 `git commit`**：
    - 每完成一个完整阶段（如阶段一 MVP、阶段二接入 Supabase、阶段三上线推广功能）、新增一个核心模块，或进行一次较大范围的重构/改版后，**在验证构建通过后必须立即执行一次 `git commit`**，以防后期维护出错难以回滚。
-2. **提交前必做检查**：
-   - 执行 `npm.cmd run build` 确保 TypeScript 类型检查与 Next.js 构建零报错后再 commit。
-   - 检查 `git status`，禁止将 `.env`、`.env.local`、密钥或临时调试文件提交进仓库。
-3. **Commit Message 规范**（简洁清晰，标明版本或改动类型）：
-   - `feat(v0.1): ...` 新增核心功能或完成大阶段
+2. **每次任务结束后必须更新本文件（`agent.md`）**：
+   - 在第五节「任务进度日志与下一步计划」中，**总结本次已完成的工作**（含关键文件、配置变更、Git Commit ID），并**写清规划好的下一步计划**，确保跨对话协作不断档。
+3. **提交前必做检查**：
+   - 执行 `npm.cmd run build` 确保 TypeScript 类型检查与 Next.js 构建零报错后再 commit（注意避开与 `next dev` 并发冲突）。
+   - 检查 `git status`，**严禁**将 `.env`、`.env.local`、密钥或临时调试文件提交进仓库。
+4. **Commit Message 规范**（简洁清晰，标明版本或改动类型）：
+   - `feat(v0.x): ...` 新增核心功能或完成大阶段
    - `fix: ...` 修复缺陷
    - `refactor: ...` 架构或代码重构
    - `style/copy: ...` 界面样式或文案微调
-   - `docs: ...` 文档与数据库脚本更新
+   - `docs: ...` 文档、进度日志与数据库脚本更新
 
 ---
 
@@ -31,7 +33,7 @@
   - **不建站内聊天通道**，仅支持 **微信 / WhatsApp / 小红书** 三种联系渠道（发布时至少填 1 项）。
   - **浏览免登录**；**发布房源**与**查看联系方式**必须 Google 一键登录。
   - 房源公开信息（`listings`）与隐私联系方式（`listing_contacts`）**严格分离**，未登录接口绝不返回明文联系方式。
-  - 每个登录账号**每天最多解锁 10 套不同房源**的联系方式（同一套房源重复查看不扣次数），防中介批量扒号。
+  - 每个登录账号**每天最多解锁 10 套不同房源**的联系方式（同一套房源重复查看不扣次数，按马来西亚时区 `Asia/Kuala_Lumpur` 每日 0 点重置），防中介批量扒号。
 - **防僵尸贴规则**：
   - 房源默认有效期 **30 天**，到期自动下架；卖家可一键「擦亮续期 (+30 天)」。
   - 卖家一键标记「已转出」或房源过期下架后，**必须立即隐藏/锁死联系方式**。
@@ -41,22 +43,60 @@
 ## 三、技术栈与目录结构
 
 - **框架**：Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4 + `lucide-react`
-- **阶段一（当前）**：本地状态持久化（`localStorage`）+ 模拟 Google 一键登录 + 内置真实感模拟数据与本地公寓图片，便于快速体验交互。
-- **阶段二（已完成代码接入，待填入密钥上线）**：已接入 `@supabase/supabase-js` + `@supabase/ssr`，支持真实 Google OAuth 登录回调（`/auth/callback`）、Supabase 数据库增删改查、Storage `listing-images` 云图床上传及 `unlock_listing_contact` 服务端限流 RPC；未配置 `.env.local` 时自动降级回本地演示模式。上线操作见 `docs/DEPLOY_STAGE2.md`。
+- **后端与云服务**：
+  - **Supabase**（新加坡节点 `ap-southeast-1`，项目 `rrent`，Ref: `tibpkmvaoveptswyrcmo`）：PostgreSQL + RLS + Google OAuth + Storage `listing-images`
+  - **Vercel**（托管部署，CLI `69.5.1` 已登录账号 `2092206586-6960`，待用户确认后关联项目并部署）
+- **双模式兼容**：读取 `.env.local`（或 Vercel 环境变量）时自动运行真实 Supabase 生产模式；缺失密钥时自动降级回本地演示模式。
 - **关键目录**：
-  - `src/app/page.tsx`：首页找房大厅（片区切换、多维筛选）
-  - `src/app/listings/[id]/page.tsx`：房源详情页与方案 A 联系方式解锁
-  - `src/app/post/page.tsx`：发布 / 编辑房源（含 ≤ 365 天校验、前端图片压缩上传）
-  - `src/app/my-listings/page.tsx`：我的房源管理（已转出、擦亮续期、编辑、删除）
-  - `src/context/RRentContext.tsx`：状态管理与方案 A 解锁限流逻辑
-  - `src/lib/constants.ts`：业务常量（10 次限额、30 天过期、365 天租期校验、WhatsApp 预设话术链接生成）
-  - `supabase/schema.sql`：阶段二完整数据库建表、RLS 策略与 `unlock_listing_contact` 安全 RPC
+  - `src/app/page.tsx`：首页找房大厅（马大/Sunway 片区切换、多维筛选）
+  - `src/app/listings/[id]/page.tsx`：房源详情页与方案 A 联系方式解锁（含一键复制微信/小红书、WhatsApp 预设话术跳转）
+  - `src/app/post/page.tsx`：发布 / 编辑房源（含 ≤ 365 天实时校验、前端压缩上传至 Supabase Storage）
+  - `src/app/my-listings/page.tsx`：我的房源管理（已转出、30 天擦亮续期、编辑、删除）
+  - `src/app/auth/callback/route.ts`：Supabase Google OAuth 登录回调路由
+  - `src/middleware.ts`：Supabase 会话 Cookie 刷新中间件
+  - `src/context/RRentContext.tsx`：全局状态、双模式数据读写与方案 A 限流解锁逻辑
+  - `src/lib/constants.ts`：业务常量（10 次限额、30 天过期、365 天校验、WhatsApp 链接生成）
+  - `supabase/schema.sql`：完整建表、RLS 策略、限流 RPC 与云图床权限脚本
+  - `docs/DEPLOY_STAGE2.md`：阶段二配置与上线操作清单
 
 ---
 
 ## 四、本地 Windows 开发注意事项
 
-- 本机 PowerShell 执行策略禁止运行 `npm.ps1`，命令行统一使用 **`npm.cmd`**（如 `npm.cmd run dev`、`npm.cmd run build`）。
+- 本机 PowerShell 执行策略禁止运行 `npm.ps1` / `vercel.ps1`，命令行统一使用 **`npm.cmd`**、**`vercel.cmd`**。
 - 若安装新依赖遇到旧淘宝镜像 `CERT_HAS_EXPIRED` 报错，显式指定新镜像源：
   `npm.cmd install --registry=https://registry.npmmirror.com`
 - **禁止在 `next dev` 运行期间并发执行 `next build`**：两者共用 `.next` 目录，执行 `next build` 会覆写开发服务器的 CSS/JS 静态资源导致页面样式丢失；如已执行构建校验，务必先停掉并清理 `.next` 后再重启 `npm.cmd run dev`。
+
+---
+
+## 五、任务进度日志与下一步计划（每次任务后更新）
+
+### 已完成记录
+
+#### 2026-12-19 · 阶段一 MVP 搭建与初始化（Commit `912a938`）
+- 完成产品方案、业务流程图、隐私安全时序图及数据库 ER 设计。
+- 搭建 Next.js 15 + Tailwind CSS v4 移动端优先中文版原型，涵盖找房大厅、详情页、发布/编辑页、我的房源管理页 4 大核心页面与 4 张马来西亚公寓实景示例图。
+- 落地核心业务红线：马大附近 / Sunway 附近筛选、租期 ≤ 365 天强校验、方案 A 每日 10 次解锁限流、30 天过期自动下架与「已转出」隐藏联系方式。
+- 统一全站文案为「学生专属」，初始化 Git 仓库（`main` 分支）并编写 `agent.md`。
+
+#### 2026-12-19 · 阶段二真实后端接入、云端建库与 Vercel CLI 就绪（Commits `d90d6ed`、`10ea3ad`）
+- 安装 `@supabase/supabase-js`、`@supabase/ssr`，完成真实 Supabase 数据读写、Google OAuth 回调（`/auth/callback`）、前端图片压缩直传 `listing-images` 云图床、方案 A 服务端限流 RPC 接入，并通过 `npm.cmd run build` 零报错校验。
+- 通过 Supabase 插件在 `WangRunkun's Org`（Free 套餐）下创建新加坡节点（`ap-southeast-1`）项目 `rrent`（Ref：`tibpkmvaoveptswyrcmo`），自动执行建表迁移与安全加固（显式收回 `anon` 对 `SECURITY DEFINER` RPC 的调用权、合并重复 SELECT RLS 策略），并通过安全/性能 Advisors 复检。
+- 已自动写入本地 `.env.local`（已被 `.gitignore` 忽略，不入库）并重启本地开发服 `http://localhost:3000` 连通线上数据库。
+- 全局安装 Vercel CLI `69.5.1` 并完成账号 `2092206586-6960` 的登录授权验证（尚未关联项目或执行部署）。
+
+### 规划好的下一步（待推进）
+
+1. **推送代码到 GitHub 远程仓库**
+   - 在 GitHub 新建仓库（如 `rrent`），在本地关联 `origin` 并将 `main` 分支推送上去（确保 `.env.local` 不被推送）。
+2. **配置 Google OAuth（开启真实 Google 一键登录）**
+   - 在 Google Cloud Console 创建 Web OAuth Client ID，回调 URL 填 `https://tibpkmvaoveptswyrcmo.supabase.co/auth/v1/callback`。
+   - 将 Client ID 与 Client Secret 填入 Supabase Dashboard（Authentication → Providers → Google）并启用。
+3. **部署到 Vercel 生产环境**
+   - 通过 Vercel（导入 GitHub 仓库或使用已登录的 Vercel CLI）创建 `rrent` 项目，配置 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，部署并获取正式 HTTPS 网址（`https://xxx.vercel.app`）。
+   - 将正式 HTTPS 网址同步配置回 Supabase 的 `Site URL` 与 `Redirect URLs`（含 `/auth/callback`）。
+4. **线上全流程实测验证**
+   - 用真实 Google 账号在线上测试：登录 → 发布房源（含真实拍照上传云图床、验证 > 1 年租期被拦截）→ 换号测试解锁微信/WhatsApp/小红书与每日 10 次额度扣减 → 测试「标记已转出」后隐藏联系方式。
+5. **阶段三按需增强（冷启动推广）**
+   - 绑定正式 `.com` 自定义域名；增加「一键生成小红书/微信群转租长图海报」引流工具；按需扩展 APU / UPM / UCSI 等更多大马学校片区。
