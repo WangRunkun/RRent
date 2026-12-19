@@ -45,7 +45,7 @@
 - **框架**：Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4 + `lucide-react`
 - **后端与云服务**：
   - **Supabase**（新加坡节点 `ap-southeast-1`，项目 `rrent`，Ref: `tibpkmvaoveptswyrcmo`）：PostgreSQL + RLS + Google OAuth + Storage `listing-images`
-  - **Vercel**（项目 `wang-ray/rrent`，正式生产网址 **`https://rrent.vercel.app`**，已注入 Production & Preview 环境变量；待用户在 Vercel 账号绑定 GitHub 后执行 `vercel.cmd git connect` 开启自动部署）
+  - **Vercel**（项目 `wang-ray/rrent`，正式生产网址 **`https://rrent.vercel.app`**，已注入 Production & Preview 环境变量，已关联 GitHub `WangRunkun/RRent` `main` 分支开启自动部署）
 - **双模式兼容**：读取 `.env.local`（或 Vercel 环境变量）时自动运行真实 Supabase 生产模式；缺失密钥时自动降级回本地演示模式。
 - **关键目录**：
   - `src/app/page.tsx`：首页找房大厅（马大/Sunway 片区切换、多维筛选）
@@ -95,16 +95,16 @@
 - 完成首次生产环境部署（`dpl_8gUuMMnHRMV2PpQorCWFxEAozFRm`，状态 `READY`），正式访问地址：**`https://rrent.vercel.app`**。
 - 因 Vercel 账号尚未绑定 GitHub Login Connection，自动触发 GitHub 关联暂待用户授权后执行 `vercel.cmd git connect`。
 
+#### 2026-12-19 · Vercel ↔ GitHub 自动部署打通
+- 已在 Vercel 关联 GitHub 仓库 `WangRunkun/RRent`（Production Branch：`main`），并通过 `vercel project inspect` 验证成功；后续每次 `git push origin main` 将自动构建并更新 `https://rrent.vercel.app`。
+
 ### 规划好的下一步（待推进）
 
-1. **在 Vercel 绑定 GitHub 开启 `git push` 自动部署**
-   - 访问 `https://vercel.com/account/login-connections` 点击连接 GitHub 账号。
-   - 绑定完成后运行 `vercel.cmd git connect https://github.com/WangRunkun/RRent.git --yes`（或在 Vercel 项目 Settings → Git 中连接 `WangRunkun/RRent`），此后每次推送 `main` 分支都会自动构建上线。
-2. **配置 Google OAuth（开启真实 Google 一键登录）**
+1. **配置 Google OAuth（开启真实 Google 一键登录，上线前最后一步）**
    - 在 Google Cloud Console 创建 Web OAuth Client ID，回调 URL 填 `https://tibpkmvaoveptswyrcmo.supabase.co/auth/v1/callback`。
    - 将 Client ID 与 Client Secret 填入 Supabase Dashboard（Authentication → Providers → Google）并启用。
    - 在 Supabase Authentication → URL Configuration 中将 `Site URL` 设为 `https://rrent.vercel.app`，在 `Redirect URLs` 中添加 `https://rrent.vercel.app/auth/callback` 与 `http://localhost:3000/auth/callback`。
-3. **线上全流程实测验证**
+2. **线上全流程实测验证**
    - 在 `https://rrent.vercel.app` 用真实 Google 账号实测：登录 → 发布房源（含真实拍照上传云图床、验证 > 1 年租期被拦截）→ 换号测试解锁微信/WhatsApp/小红书与每日 10 次额度扣减 → 测试「标记已转出」后隐藏联系方式。
-4. **阶段三按需增强（冷启动推广）**
+3. **阶段三按需增强（冷启动推广）**
    - 绑定正式 `.com` 自定义域名；增加「一键生成小红书/微信群转租长图海报」引流工具；按需扩展 APU / UPM / UCSI 等更多大马学校片区。
