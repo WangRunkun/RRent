@@ -98,6 +98,10 @@
 - 安装官方 `@vercel/analytics` 并在 `src/app/layout.tsx` 挂载 `<Analytics />`。
 - 线上可在 `https://vercel.com/wang-ray/rrent/analytics` 实时查看独立访客数（Visitors / UV）、页面浏览量（Page Views / PV）、热门房源路径与流量来源。
 
+#### 2026-12-19 · 移动端片区标签精简与全站 UM 文案统一
+- 首页片区切换 Tab 改为紧凑单行设计，缩小手机端字号（`text-xs sm:text-sm`），移除「全部房源」上方重复的「全部片区」及各 Tab 冗余小字，移动端排版更清爽。
+- 全站所有页面与配置中的「马大」统一替换为 `UM`（`UM 附近`、`UM / Sunway` 等）。
+
 ### 规划好的下一步（阶段三：打磨体验与冷启动推广）
 
 1. **细节微调（按你体验反馈优先级执行）**

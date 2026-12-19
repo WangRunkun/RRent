@@ -5,7 +5,7 @@ export const DEMO_USERS: DemoUser[] = [
     id: "user-chen",
     name: "陈同学 (UM)",
     email: "chen.li@siswa.um.edu.my",
-    schoolTag: "马大在读",
+    schoolTag: "UM 在读",
     avatarColor: "#0F766E",
   },
   {
@@ -26,7 +26,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     id: "lst-um-01",
     userId: "user-chen",
     authorName: "陈同学",
-    authorSchoolTag: "马大在读",
+    authorSchoolTag: "UM 在读",
     schoolArea: "um",
     condoName: "South View",
     title: "South View 高层精装主卧独卫转租，步行到 LRT Universiti",
@@ -40,7 +40,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     utilityType: "submeter_ac",
     tags: ["独立卫浴", "近 LRT/MRT", "可做饭", "有洗衣机/烘干机", "高速 WiFi", "拎包入住"],
     description:
-      "因提前完成硕士论文回国，诚意转租 South View 22 楼 Master Room。带独立卫浴、大衣柜、书桌和 Queen Size 床垫。步行 5 分钟到 KL Gateway Mall 和 LRT Universiti，坐校车/Grab 去马大东门都只要 8 分钟。两位室友都是马大女生，作息规律爱干净。原房东非常 nice，已口头和邮件确认同意转租，押金直接对接。",
+      "因提前完成硕士论文回国，诚意转租 South View 22 楼 Master Room。带独立卫浴、大衣柜、书桌和 Queen Size 床垫。步行 5 分钟到 KL Gateway Mall 和 LRT Universiti，坐校车/Grab 去 UM 东门都只要 8 分钟。两位室友都是 UM 女生，作息规律爱干净。原房东非常 nice，已口头和邮件确认同意转租，押金直接对接。",
     imageUrls: [
       "/images/rooms/master-room.jpg",
       "/images/rooms/condo-living.jpg",
@@ -94,7 +94,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     id: "lst-um-02",
     userId: "user-other-1",
     authorName: "周同学",
-    authorSchoolTag: "马大计算机",
+    authorSchoolTag: "UM 计算机",
     schoolArea: "um",
     condoName: "KL Gateway",
     title: "KL Gateway 温馨中房转租，楼下就是商场+轻轨，性价比超高",
@@ -162,7 +162,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     id: "lst-um-03",
     userId: "user-other-3",
     authorName: "阿凯",
-    authorSchoolTag: "马大商学院",
+    authorSchoolTag: "UM 商学院",
     schoolArea: "um",
     condoName: "Vista Angkasa",
     title: "Vista Angkasa 性价比小房短租 3 个月，走路 3 分钟到轻轨",
@@ -176,7 +176,7 @@ export const INITIAL_LISTINGS: Listing[] = [
     utilityType: "included",
     tags: ["近 LRT/MRT", "高速 WiFi", "可做饭", "租金可小刀"],
     description:
-      "寒假回家实习 3 个月，低价转租 Vista Angkasa 小房，全包水电网免押金（只需要交房卡押金 RM 100 退房秒退）！虽然小区偏老但胜在位置无敌，就在 KL Gateway 对面，买菜、搭校车去马大超级方便，预算有限的男生闭眼冲。",
+      "寒假回家实习 3 个月，低价转租 Vista Angkasa 小房，全包水电网免押金（只需要交房卡押金 RM 100 退房秒退）！虽然小区偏老但胜在位置无敌，就在 KL Gateway 对面，买菜、搭校车去 UM 超级方便，预算有限的男生闭眼冲。",
     imageUrls: [
       "/images/rooms/medium-room.jpg",
       "/images/rooms/condo-living.jpg",

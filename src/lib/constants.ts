@@ -23,8 +23,8 @@ export const SCHOOL_AREAS: Record<
 > = {
   um: {
     id: "um",
-    label: "马大附近",
-    shortLabel: "马大 UM",
+    label: "UM 附近",
+    shortLabel: "UM",
     subtitle: "UM / Bangsar South / Pantai",
     popularCondos: [
       "South View",

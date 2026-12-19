@@ -137,7 +137,7 @@ export default function MyListingsPage() {
               你还没有发布过转租房源
             </p>
             <p className="mt-1 text-sm text-zinc-500">
-              1 分钟上传房间照片、租期和微信号，马上让马大 / Sunway 附近同学看到。
+              1 分钟上传房间照片、租期和微信号，马上让 UM / Sunway 附近同学看到。
             </p>
             <Link
               href="/post"

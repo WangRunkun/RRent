@@ -8,9 +8,9 @@ import { MobileTabBar } from "@/components/MobileTabBar";
 import { LoginModal } from "@/components/LoginModal";
 
 export const metadata: Metadata = {
-  title: "RRent · 马来西亚学生二手转租平台（马大 / Sunway）",
+  title: "RRent · 马来西亚学生二手转租平台（UM / Sunway）",
   description:
-    "专为马来西亚学生打造的 1 年内二手房转租平台，按马大附近、Sunway 附近精准筛选，隐私保护直连微信、WhatsApp 与小红书。",
+    "专为马来西亚学生打造的 1 年内二手房转租平台，按 UM 附近、Sunway 附近精准筛选，隐私保护直连微信、WhatsApp 与小红书。",
 };
 
 export default function RootLayout({

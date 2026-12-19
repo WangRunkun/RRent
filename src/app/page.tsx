@@ -9,7 +9,6 @@ import {
   Plus,
   ShieldCheck,
   Clock,
-  GraduationCap,
   Sparkles,
 } from "lucide-react";
 import { useRRent } from "@/context/RRentContext";
@@ -135,8 +134,8 @@ export default function HomePage() {
               <Sparkles className="h-3.5 w-3.5" />
               马来西亚学生专属 · 1 年内二手转租
             </div>
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-              找马大、Sunway 附近学生转租房
+            <h1 className="mt-3 text-xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
+              找 UM、Sunway 附近学生转租房
             </h1>
             <p className="mt-1.5 max-w-xl text-sm text-zinc-600">
               免登录直接看图看租期；严控租期不超过 1 年，微信 / WhatsApp / 小红书直连同学，拒绝僵尸房源。
@@ -156,27 +155,24 @@ export default function HomePage() {
         </div>
 
         {/* School Area Tabs */}
-        <div className="mt-6 grid grid-cols-3 gap-2.5 sm:max-w-xl">
+        <div className="mt-5 grid grid-cols-3 gap-2 sm:max-w-md sm:gap-2.5">
           <button
             type="button"
             onClick={() => setArea("all")}
-            className={`flex flex-col items-start rounded-2xl border px-3.5 py-3 text-left transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 sm:text-sm ${
               area === "all"
-                ? "border-[#0f766e] bg-[#0f766e] text-white shadow-sm"
-                : "border-[#eae7e1] bg-white text-zinc-800 hover:border-teal-300"
+                ? "border-[#0f766e] bg-[#0f766e] text-white shadow-xs"
+                : "border-[#eae7e1] bg-white text-zinc-700 hover:border-teal-300"
             }`}
           >
-            <span className="text-xs font-medium opacity-80">全部片区</span>
-            <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="text-base font-bold">全部房源</span>
-              <span
-                className={`text-xs ${
-                  area === "all" ? "text-teal-100" : "text-zinc-400"
-                }`}
-              >
-                ({counts.all})
-              </span>
-            </div>
+            <span className="truncate">全部房源</span>
+            <span
+              className={`text-[11px] font-normal ${
+                area === "all" ? "text-teal-100" : "text-zinc-400"
+              }`}
+            >
+              ({counts.all})
+            </span>
           </button>
 
           {(["um", "sunway"] as SchoolArea[]).map((areaKey) => {
@@ -187,28 +183,20 @@ export default function HomePage() {
                 key={areaKey}
                 type="button"
                 onClick={() => setArea(areaKey)}
-                className={`flex flex-col items-start rounded-2xl border px-3.5 py-3 text-left transition-all ${
+                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 sm:text-sm ${
                   active
-                    ? "border-[#0f766e] bg-[#0f766e] text-white shadow-sm"
-                    : "border-[#eae7e1] bg-white text-zinc-800 hover:border-teal-300"
+                    ? "border-[#0f766e] bg-[#0f766e] text-white shadow-xs"
+                    : "border-[#eae7e1] bg-white text-zinc-700 hover:border-teal-300"
                 }`}
               >
-                <span className="flex items-center gap-1 text-[11px] font-medium opacity-80">
-                  <GraduationCap className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{info.shortLabel}</span>
+                <span className="truncate">{info.label}</span>
+                <span
+                  className={`text-[11px] font-normal ${
+                    active ? "text-teal-100" : "text-zinc-400"
+                  }`}
+                >
+                  ({counts[areaKey]})
                 </span>
-                <div className="mt-0.5 flex items-baseline gap-1">
-                  <span className="text-sm sm:text-base font-bold truncate">
-                    {info.label}
-                  </span>
-                  <span
-                    className={`text-xs ${
-                      active ? "text-teal-100" : "text-zinc-400"
-                    }`}
-                  >
-                    ({counts[areaKey]})
-                  </span>
-                </div>
               </button>
             );
           })}

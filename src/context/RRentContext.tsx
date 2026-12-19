@@ -151,7 +151,7 @@ function mapDbRowToListing(row: DbListingRow): Listing {
 function deriveSchoolTagFromEmail(email?: string): string {
   const lower = (email ?? "").toLowerCase();
   if (lower.endsWith(".um.edu.my") || lower.endsWith("@um.edu.my")) {
-    return "马大邮箱认证";
+    return "UM 邮箱认证";
   }
   if (lower.includes("sunway.edu.my")) return "Sunway 邮箱认证";
   if (lower.includes("taylors.edu.my")) return "Taylor's 邮箱认证";

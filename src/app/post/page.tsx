@@ -261,7 +261,7 @@ function PostListingFormInner() {
           {isEditing ? "编辑转租房源" : "发布二手转租房源"}
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          仅面向马来西亚学生 1 年内二手转租，支持按马大附近 / Sunway 附近精准曝光。
+          仅面向马来西亚学生 1 年内二手转租，支持按 UM 附近 / Sunway 附近精准曝光。
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
@@ -553,7 +553,7 @@ function PostListingFormInner() {
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="介绍一下房间采光、家具、去马大/Sunway 的通勤时间、室友情况和转租原因..."
+                placeholder="介绍一下房间采光、家具、去 UM/Sunway 的通勤时间、室友情况和转租原因..."
                 className="mt-1.5 w-full rounded-xl border border-[#eae7e1] bg-[#fafaf8] p-3.5 text-sm text-zinc-900 focus:border-[#0f766e] focus:bg-white focus:outline-none"
               />
             </div>

@@ -67,7 +67,7 @@ export function Navbar() {
               </span>
             </div>
             <span className="hidden text-[11px] text-zinc-500 sm:block">
-              马大 · Sunway 1年内短租直连
+              UM · Sunway 1年内短租直连
             </span>
           </div>
         </Link>
