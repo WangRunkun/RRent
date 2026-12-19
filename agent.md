@@ -98,6 +98,9 @@
 #### 2026-12-19 · Vercel ↔ GitHub 自动部署打通
 - 已在 Vercel 关联 GitHub 仓库 `WangRunkun/RRent`（Production Branch：`main`），并通过 `vercel project inspect` 验证成功；后续每次 `git push origin main` 将自动构建并更新 `https://rrent.vercel.app`。
 
+#### 2026-12-19 · 新增隐私政策页（满足 Google OAuth 生产发布要求）
+- 新增 `src/app/privacy/page.tsx`（线上路径 `https://rrent.vercel.app/privacy`），并在全局页脚（`src/app/layout.tsx`）添加「隐私政策」入口，用于完成 Google Auth Platform「品牌塑造」配置并解锁「发布应用」。
+
 ### 规划好的下一步（待推进）
 
 1. **配置 Google OAuth（开启真实 Google 一键登录，上线前最后一步）**

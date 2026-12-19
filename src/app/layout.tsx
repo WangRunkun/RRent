@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import "./globals.css";
 import { RRentProvider } from "@/context/RRentContext";
 import { Navbar } from "@/components/Navbar";
@@ -27,7 +28,15 @@ export default function RootLayout({
               <p>
                 <strong className="text-zinc-800">RRent</strong> · 马来西亚学生二手转租信息撮合平台（仅支持 1 年内转租）
               </p>
-              <p>提示：请务必线下/视频看房并确认原房东同意转租后再支付押金</p>
+              <div className="flex items-center gap-4">
+                <span>提示：请务必线下/视频看房并确认原房东同意转租后再支付押金</span>
+                <Link
+                  href="/privacy"
+                  className="text-zinc-600 underline-offset-4 hover:text-[#0f766e] hover:underline"
+                >
+                  隐私政策
+                </Link>
+              </div>
             </div>
           </footer>
           <MobileTabBar />
