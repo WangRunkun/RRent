@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #fafaf8;
+  --bg-card: #ffffff;
+  --text-main: #18181b;
+  --text-muted: #52525b;
+  --border-subtle: #eae7e1;
+  --brand-primary: #0f766e;
+  --brand-primary-hover: #115e59;
+  --brand-soft: #f0fdfa;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans SC", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Hide scrollbars on horizontal pill bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
