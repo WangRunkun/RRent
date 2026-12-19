@@ -86,17 +86,18 @@
 - 已自动写入本地 `.env.local`（已被 `.gitignore` 忽略，不入库）并重启本地开发服 `http://localhost:3000` 连通线上数据库。
 - 全局安装 Vercel CLI `69.5.1` 并完成账号 `2092206586-6960` 的登录授权验证（尚未关联项目或执行部署）。
 
+#### 2026-12-19 · GitHub 远程仓库关联与首次推送
+- 已将本地仓库关联至 GitHub 远端 `https://github.com/WangRunkun/RRent.git` 并成功推送 `main` 分支（已核验 `.env.local`、`.next/`、`node_modules/` 均未上传）。
+
 ### 规划好的下一步（待推进）
 
-1. **推送代码到 GitHub 远程仓库**
-   - 在 GitHub 新建仓库（如 `rrent`），在本地关联 `origin` 并将 `main` 分支推送上去（确保 `.env.local` 不被推送）。
-2. **配置 Google OAuth（开启真实 Google 一键登录）**
+1. **配置 Google OAuth（开启真实 Google 一键登录）**
    - 在 Google Cloud Console 创建 Web OAuth Client ID，回调 URL 填 `https://tibpkmvaoveptswyrcmo.supabase.co/auth/v1/callback`。
    - 将 Client ID 与 Client Secret 填入 Supabase Dashboard（Authentication → Providers → Google）并启用。
-3. **部署到 Vercel 生产环境**
-   - 通过 Vercel（导入 GitHub 仓库或使用已登录的 Vercel CLI）创建 `rrent` 项目，配置 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，部署并获取正式 HTTPS 网址（`https://xxx.vercel.app`）。
+2. **部署到 Vercel 生产环境**
+   - 在 Vercel 关联/导入 GitHub 仓库 `WangRunkun/RRent`（或经确认后用 Vercel CLI 部署），配置 `NEXT_PUBLIC_SUPABASE_URL` 与 `NEXT_PUBLIC_SUPABASE_ANON_KEY`，部署并获取正式 HTTPS 网址（`https://xxx.vercel.app`）。
    - 将正式 HTTPS 网址同步配置回 Supabase 的 `Site URL` 与 `Redirect URLs`（含 `/auth/callback`）。
-4. **线上全流程实测验证**
+3. **线上全流程实测验证**
    - 用真实 Google 账号在线上测试：登录 → 发布房源（含真实拍照上传云图床、验证 > 1 年租期被拦截）→ 换号测试解锁微信/WhatsApp/小红书与每日 10 次额度扣减 → 测试「标记已转出」后隐藏联系方式。
-5. **阶段三按需增强（冷启动推广）**
+4. **阶段三按需增强（冷启动推广）**
    - 绑定正式 `.com` 自定义域名；增加「一键生成小红书/微信群转租长图海报」引流工具；按需扩展 APU / UPM / UCSI 等更多大马学校片区。
