@@ -1,6 +1,14 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
 import {
   DAILY_CONTACT_UNLOCK_LIMIT,
   LISTING_EXPIRE_DAYS,
@@ -8,11 +16,16 @@ import {
   validateLeaseRange,
 } from "@/lib/constants";
 import { DEMO_USERS, INITIAL_CONTACTS, INITIAL_LISTINGS } from "@/lib/mockData";
+import {
+  getSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase/client";
 import type {
   CreateListingInput,
   DemoUser,
   Listing,
   ListingContact,
+  ListingStatus,
   UnlockLog,
   UnlockResult,
 } from "@/lib/types";
@@ -26,8 +39,39 @@ interface PersistedState {
   currentUserId: string | null;
 }
 
+interface DbListingRow {
+  id: string;
+  user_id: string;
+  author_name: string;
+  author_school_tag: string | null;
+  school_area: Listing["schoolArea"];
+  condo_name: string;
+  title: string;
+  room_type: Listing["roomType"];
+  monthly_rent_rm: number;
+  start_date: string;
+  end_date: string;
+  gender_pref: Listing["genderPref"];
+  landlord_consent: Listing["landlordConsent"];
+  deposit_type: Listing["depositType"];
+  utility_type: Listing["utilityType"];
+  tags: string[];
+  description: string;
+  image_urls: string[];
+  has_wechat: boolean;
+  has_whatsapp: boolean;
+  has_xiaohongshu: boolean;
+  status: ListingStatus;
+  unlock_count: number;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface RRentContextValue {
+  backendMode: "supabase" | "demo";
   hydrated: boolean;
+  loadingListings: boolean;
   currentUser: DemoUser | null;
   demoUsers: DemoUser[];
   listings: Listing[];
@@ -36,21 +80,26 @@ interface RRentContextValue {
   openLoginModal: (promptMessage?: string, onSuccess?: () => void) => void;
   closeLoginModal: () => void;
   loginAs: (userId: string) => void;
-  logout: () => void;
+  loginWithGoogle: (redirectPath?: string) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
+  refreshListings: () => Promise<void>;
   getListingById: (id: string) => Listing | undefined;
   getOwnerContactForEdit: (listingId: string) => ListingContact | null;
   getUnlockedContact: (listingId: string) => ListingContact | null;
   getRemainingUnlocksToday: () => number;
-  unlockContact: (listingId: string) => UnlockResult;
-  createListing: (input: CreateListingInput) => { ok: true; listing: Listing } | { ok: false; error: string };
+  unlockContact: (listingId: string) => Promise<UnlockResult>;
+  uploadListingImage: (file: File) => Promise<string>;
+  createListing: (
+    input: CreateListingInput
+  ) => Promise<{ ok: true; listing: Listing } | { ok: false; error: string }>;
   updateListing: (
     listingId: string,
     input: CreateListingInput
-  ) => { ok: true; listing: Listing } | { ok: false; error: string };
-  markAsRented: (listingId: string) => void;
-  relistListing: (listingId: string) => void;
-  renewListing: (listingId: string) => void;
-  deleteListing: (listingId: string) => void;
+  ) => Promise<{ ok: true; listing: Listing } | { ok: false; error: string }>;
+  markAsRented: (listingId: string) => Promise<void>;
+  relistListing: (listingId: string) => Promise<void>;
+  renewListing: (listingId: string) => Promise<void>;
+  deleteListing: (listingId: string) => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -66,61 +115,312 @@ function normalizeExpiredListings(listings: Listing[]): Listing[] {
   });
 }
 
+function mapDbRowToListing(row: DbListingRow): Listing {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    authorName: row.author_name || "同学",
+    authorSchoolTag: row.author_school_tag ?? undefined,
+    schoolArea: row.school_area,
+    condoName: row.condo_name,
+    title: row.title,
+    roomType: row.room_type,
+    monthlyRentRm: row.monthly_rent_rm,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    genderPref: row.gender_pref,
+    landlordConsent: row.landlord_consent,
+    depositType: row.deposit_type,
+    utilityType: row.utility_type,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    description: row.description,
+    imageUrls: Array.isArray(row.image_urls) ? row.image_urls : [],
+    availableChannels: {
+      wechat: Boolean(row.has_wechat),
+      whatsapp: Boolean(row.has_whatsapp),
+      xiaohongshu: Boolean(row.has_xiaohongshu),
+    },
+    status: row.status,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    unlockCount: row.unlock_count ?? 0,
+  };
+}
+
+function deriveSchoolTagFromEmail(email?: string): string {
+  const lower = (email ?? "").toLowerCase();
+  if (lower.endsWith(".um.edu.my") || lower.endsWith("@um.edu.my")) {
+    return "马大邮箱认证";
+  }
+  if (lower.includes("sunway.edu.my")) return "Sunway 邮箱认证";
+  if (lower.includes("taylors.edu.my")) return "Taylor's 邮箱认证";
+  if (lower.includes("monash.edu")) return "Monash 邮箱认证";
+  if (lower.endsWith(".edu.my")) return "大马高校认证";
+  return "Google 已登录";
+}
+
+function mapSupabaseUser(user: SupabaseUser | null): DemoUser | null {
+  if (!user) return null;
+  const fullName =
+    (user.user_metadata?.full_name as string | undefined) ||
+    (user.user_metadata?.name as string | undefined) ||
+    user.email?.split("@")[0] ||
+    "同学";
+  return {
+    id: user.id,
+    name: fullName,
+    email: user.email ?? "",
+    schoolTag: deriveSchoolTagFromEmail(user.email),
+    avatarColor: "#0f766e",
+  };
+}
+
+function getMalaysiaDateString(): string {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kuala_Lumpur",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return formatter.format(new Date());
+  } catch {
+    return getTodayDateString();
+  }
+}
+
+async function compressImageFile(
+  file: File,
+  maxWidth = 1200,
+  quality = 0.82
+): Promise<{ blob: Blob; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("解析图片失败"));
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const width = Math.round(img.width * scale);
+        const height = Math.round(img.height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("浏览器不支持图片压缩"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error("图片压缩失败"));
+              return;
+            }
+            resolve({ blob, dataUrl });
+          },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function RRentProvider({ children }: { children: React.ReactNode }) {
+  const supabaseEnabled = isSupabaseConfigured();
+  const backendMode: "supabase" | "demo" = supabaseEnabled ? "supabase" : "demo";
+
   const [hydrated, setHydrated] = useState(false);
-  const [listings, setListings] = useState<Listing[]>(INITIAL_LISTINGS);
-  const [contacts, setContacts] = useState<Record<string, ListingContact>>(INITIAL_CONTACTS);
+  const [loadingListings, setLoadingListings] = useState(supabaseEnabled);
+  const [listings, setListings] = useState<Listing[]>(
+    supabaseEnabled ? [] : INITIAL_LISTINGS
+  );
+  const [contacts, setContacts] = useState<Record<string, ListingContact>>(
+    supabaseEnabled ? {} : INITIAL_CONTACTS
+  );
   const [unlockLogs, setUnlockLogs] = useState<UnlockLog[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [demoUserId, setDemoUserId] = useState<string | null>(null);
+  const [supabaseUser, setSupabaseUser] = useState<DemoUser | null>(null);
 
   const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [loginPromptMessage, setLoginPromptMessage] = useState<string | null>(null);
-  const [pendingAfterLogin, setPendingAfterLogin] = useState<(() => void) | null>(null);
+  const [loginPromptMessage, setLoginPromptMessage] = useState<string | null>(
+    null
+  );
+  const [pendingAfterLogin, setPendingAfterLogin] = useState<
+    (() => void) | null
+  >(null);
 
-  useEffect(() => {
+  const currentUser = useMemo(() => {
+    if (supabaseEnabled) return supabaseUser;
+    return DEMO_USERS.find((u) => u.id === demoUserId) ?? null;
+  }, [supabaseEnabled, supabaseUser, demoUserId]);
+
+  const fetchSupabaseData = useCallback(async (uid: string | null) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    setLoadingListings(true);
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PersistedState;
-        if (Array.isArray(parsed.listings) && parsed.contacts) {
-          setListings(normalizeExpiredListings(parsed.listings));
-          setContacts(parsed.contacts);
-          setUnlockLogs(Array.isArray(parsed.unlockLogs) ? parsed.unlockLogs : []);
-          setCurrentUserId(parsed.currentUserId ?? null);
-        }
+      const { data: rows, error } = await supabase
+        .from("listings")
+        .select("*")
+        .neq("status", "deleted")
+        .order("updated_at", { ascending: false });
+
+      if (!error && rows) {
+        setListings(
+          normalizeExpiredListings((rows as DbListingRow[]).map(mapDbRowToListing))
+        );
       }
-    } catch {
-      // Fallback to initial mock state
+
+      if (uid) {
+        const mergedContacts: Record<string, ListingContact> = {};
+
+        // 1. 拉取当前用户已解锁过的联系方式与今日限流记录
+        const { data: unlockedRows } = await supabase.rpc("get_my_unlock_state");
+        const nextLogs: UnlockLog[] = [];
+        if (Array.isArray(unlockedRows)) {
+          for (const r of unlockedRows as Array<{
+            listing_id: string;
+            wechat_id: string | null;
+            whatsapp_number: string | null;
+            xiaohongshu_id: string | null;
+            unlock_date: string;
+          }>) {
+            mergedContacts[r.listing_id] = {
+              listingId: r.listing_id,
+              wechatId: r.wechat_id ?? undefined,
+              whatsappNumber: r.whatsapp_number ?? undefined,
+              xiaohongshuId: r.xiaohongshu_id ?? undefined,
+            };
+            nextLogs.push({
+              viewerId: uid,
+              listingId: r.listing_id,
+              unlockDate: r.unlock_date,
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }
+        setUnlockLogs(nextLogs);
+
+        // 2. 拉取房主自己发布房源的联系方式（便于编辑与查看）
+        const { data: ownContactRows } = await supabase
+          .from("listing_contacts")
+          .select("listing_id, wechat_id, whatsapp_number, xiaohongshu_id");
+
+        if (Array.isArray(ownContactRows)) {
+          for (const c of ownContactRows as Array<{
+            listing_id: string;
+            wechat_id: string | null;
+            whatsapp_number: string | null;
+            xiaohongshu_id: string | null;
+          }>) {
+            mergedContacts[c.listing_id] = {
+              listingId: c.listing_id,
+              wechatId: c.wechat_id ?? undefined,
+              whatsappNumber: c.whatsapp_number ?? undefined,
+              xiaohongshuId: c.xiaohongshu_id ?? undefined,
+            };
+          }
+        }
+        setContacts(mergedContacts);
+      } else {
+        setContacts({});
+        setUnlockLogs([]);
+      }
     } finally {
+      setLoadingListings(false);
       setHydrated(true);
     }
   }, []);
 
+  // Init effect: Supabase mode vs Demo localStorage mode
   useEffect(() => {
-    if (!hydrated) return;
+    if (!supabaseEnabled) {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as PersistedState;
+          if (Array.isArray(parsed.listings) && parsed.contacts) {
+            setListings(normalizeExpiredListings(parsed.listings));
+            setContacts(parsed.contacts);
+            setUnlockLogs(
+              Array.isArray(parsed.unlockLogs) ? parsed.unlockLogs : []
+            );
+            setDemoUserId(parsed.currentUserId ?? null);
+          }
+        }
+      } catch {
+        // Fallback to initial mock state
+      } finally {
+        setHydrated(true);
+      }
+      return;
+    }
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let mounted = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!mounted) return;
+      const mapped = mapSupabaseUser(data.user);
+      setSupabaseUser(mapped);
+      fetchSupabaseData(mapped?.id ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      const mapped = mapSupabaseUser(session?.user ?? null);
+      setSupabaseUser(mapped);
+      fetchSupabaseData(mapped?.id ?? null);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [supabaseEnabled, fetchSupabaseData]);
+
+  // Persist local demo state
+  useEffect(() => {
+    if (supabaseEnabled || !hydrated) return;
     try {
       const state: PersistedState = {
         listings,
         contacts,
         unlockLogs,
-        currentUserId,
+        currentUserId: demoUserId,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota errors
     }
-  }, [hydrated, listings, contacts, unlockLogs, currentUserId]);
+  }, [supabaseEnabled, hydrated, listings, contacts, unlockLogs, demoUserId]);
 
-  const currentUser = useMemo(
-    () => DEMO_USERS.find((u) => u.id === currentUserId) ?? null,
-    [currentUserId]
+  const refreshListings = useCallback(async () => {
+    if (supabaseEnabled) {
+      await fetchSupabaseData(currentUser?.id ?? null);
+    }
+  }, [supabaseEnabled, fetchSupabaseData, currentUser]);
+
+  const openLoginModal = useCallback(
+    (promptMessage?: string, onSuccess?: () => void) => {
+      setLoginPromptMessage(promptMessage ?? null);
+      setPendingAfterLogin(() => onSuccess ?? null);
+      setLoginModalOpen(true);
+    },
+    []
   );
-
-  const openLoginModal = useCallback((promptMessage?: string, onSuccess?: () => void) => {
-    setLoginPromptMessage(promptMessage ?? null);
-    setPendingAfterLogin(() => onSuccess ?? null);
-    setLoginModalOpen(true);
-  }, []);
 
   const closeLoginModal = useCallback(() => {
     setLoginModalOpen(false);
@@ -130,22 +430,53 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
 
   const loginAs = useCallback(
     (userId: string) => {
-      setCurrentUserId(userId);
+      setDemoUserId(userId);
       setLoginModalOpen(false);
       setLoginPromptMessage(null);
       const cb = pendingAfterLogin;
       setPendingAfterLogin(null);
       if (cb) {
-        // Defer callback so state updates flush first
         setTimeout(() => cb(), 0);
       }
     },
     [pendingAfterLogin]
   );
 
-  const logout = useCallback(() => {
-    setCurrentUserId(null);
+  const loginWithGoogle = useCallback(async (redirectPath?: string) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      return { ok: false, error: "尚未配置 Supabase 环境变量" };
+    }
+    const targetPath =
+      redirectPath ||
+      `${window.location.pathname}${window.location.search}`;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+          targetPath
+        )}`,
+      },
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
   }, []);
+
+  const logout = useCallback(async () => {
+    if (supabaseEnabled) {
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        await supabase.auth.signOut();
+      }
+      setSupabaseUser(null);
+      setContacts({});
+      setUnlockLogs([]);
+    } else {
+      setDemoUserId(null);
+    }
+  }, [supabaseEnabled]);
 
   const getListingById = useCallback(
     (id: string) => listings.find((item) => item.id === id),
@@ -164,12 +495,14 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
 
   const getRemainingUnlocksToday = useCallback((): number => {
     if (!currentUser) return DAILY_CONTACT_UNLOCK_LIMIT;
-    const today = getTodayDateString();
+    const today = supabaseEnabled
+      ? getMalaysiaDateString()
+      : getTodayDateString();
     const todayCount = unlockLogs.filter(
       (log) => log.viewerId === currentUser.id && log.unlockDate === today
     ).length;
     return Math.max(0, DAILY_CONTACT_UNLOCK_LIMIT - todayCount);
-  }, [currentUser, unlockLogs]);
+  }, [currentUser, unlockLogs, supabaseEnabled]);
 
   const getUnlockedContact = useCallback(
     (listingId: string): ListingContact | null => {
@@ -177,12 +510,10 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       const listing = listings.find((item) => item.id === listingId);
       if (!listing) return null;
 
-      // 房主本人总是可以看到自己的联系方式
       if (listing.userId === currentUser.id) {
         return contacts[listingId] ?? null;
       }
 
-      // 非在租或已过期，彻底隐藏联系方式
       const isExpired = new Date(listing.expiresAt).getTime() <= Date.now();
       if (listing.status !== "active" || isExpired) {
         return null;
@@ -198,12 +529,13 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
   );
 
   const unlockContact = useCallback(
-    (listingId: string): UnlockResult => {
+    async (listingId: string): Promise<UnlockResult> => {
       if (!currentUser) {
         return {
           ok: false,
           reason: "LOGIN_REQUIRED",
-          message: "为保护同学隐私与防中介扒号，请先一键登录 Google 账号后查看联系方式。",
+          message:
+            "为保护同学隐私与防中介扒号，请先一键登录 Google 账号后查看联系方式。",
         };
       }
 
@@ -216,8 +548,103 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) {
+          return {
+            ok: false,
+            reason: "NOT_FOUND",
+            message: "数据库连接异常，请刷新重试。",
+          };
+        }
+
+        const { data, error } = await supabase.rpc("unlock_listing_contact", {
+          p_listing_id: listingId,
+        });
+
+        if (error) {
+          const msg = error.message || "";
+          if (msg.includes("LOGIN_REQUIRED")) {
+            return {
+              ok: false,
+              reason: "LOGIN_REQUIRED",
+              message: "登录状态已失效，请重新登录 Google 账号。",
+            };
+          }
+          if (msg.includes("LISTING_UNAVAILABLE")) {
+            return {
+              ok: false,
+              reason: "LISTING_UNAVAILABLE",
+              message: "该房源已转出或已过期下架，系统已自动隐藏转租人联系方式。",
+            };
+          }
+          if (msg.includes("DAILY_LIMIT_REACHED")) {
+            return {
+              ok: false,
+              reason: "DAILY_LIMIT_REACHED",
+              message: `今日查看联系方式已达上限（${DAILY_CONTACT_UNLOCK_LIMIT} 套/天），为防止中介批量收集同学隐私，请明天再试。`,
+            };
+          }
+          return {
+            ok: false,
+            reason: "NOT_FOUND",
+            message: `获取联系方式失败：${msg}`,
+          };
+        }
+
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) {
+          return {
+            ok: false,
+            reason: "NOT_FOUND",
+            message: "暂未找到该房源的联系方式。",
+          };
+        }
+
+        const contact: ListingContact = {
+          listingId,
+          wechatId: row.wechat_id ?? undefined,
+          whatsappNumber: row.whatsapp_number ?? undefined,
+          xiaohongshuId: row.xiaohongshu_id ?? undefined,
+        };
+
+        setContacts((prev) => ({ ...prev, [listingId]: contact }));
+
+        const alreadyUnlocked = Boolean(row.already_unlocked);
+        if (!alreadyUnlocked && listing.userId !== currentUser.id) {
+          const today = getMalaysiaDateString();
+          setUnlockLogs((prev) => [
+            ...prev,
+            {
+              viewerId: currentUser.id,
+              listingId,
+              unlockDate: today,
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+          setListings((prev) =>
+            prev.map((item) =>
+              item.id === listingId
+                ? { ...item, unlockCount: item.unlockCount + 1 }
+                : item
+            )
+          );
+        }
+
+        return {
+          ok: true,
+          contact,
+          remainingToday: Number(row.remaining_today ?? 0),
+          alreadyUnlocked,
+        };
+      }
+
+      // Demo mode fallback
       const isExpired = new Date(listing.expiresAt).getTime() <= Date.now();
-      if (listing.userId !== currentUser.id && (listing.status !== "active" || isExpired)) {
+      if (
+        listing.userId !== currentUser.id &&
+        (listing.status !== "active" || isExpired)
+      ) {
         return {
           ok: false,
           reason: "LISTING_UNAVAILABLE",
@@ -234,7 +661,6 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      // 房主看自己的不计次数
       if (listing.userId === currentUser.id) {
         return {
           ok: true,
@@ -270,13 +696,15 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const newLog: UnlockLog = {
-        viewerId: currentUser.id,
-        listingId,
-        unlockDate: today,
-        createdAt: new Date().toISOString(),
-      };
-      setUnlockLogs((prev) => [...prev, newLog]);
+      setUnlockLogs((prev) => [
+        ...prev,
+        {
+          viewerId: currentUser.id,
+          listingId,
+          unlockDate: today,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
       setListings((prev) =>
         prev.map((item) =>
           item.id === listingId
@@ -288,17 +716,68 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         contact,
-        remainingToday: Math.max(0, DAILY_CONTACT_UNLOCK_LIMIT - (todayCount + 1)),
+        remainingToday: Math.max(
+          0,
+          DAILY_CONTACT_UNLOCK_LIMIT - (todayCount + 1)
+        ),
         alreadyUnlocked: false,
       };
     },
-    [currentUser, listings, contacts, unlockLogs, getRemainingUnlocksToday]
+    [
+      currentUser,
+      listings,
+      contacts,
+      unlockLogs,
+      supabaseEnabled,
+      getRemainingUnlocksToday,
+    ]
+  );
+
+  const uploadListingImage = useCallback(
+    async (file: File): Promise<string> => {
+      const { blob, dataUrl } = await compressImageFile(file);
+
+      if (!supabaseEnabled) {
+        return dataUrl;
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !currentUser) {
+        throw new Error("请先登录后再上传图片");
+      }
+
+      const filePath = `${currentUser.id}/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}.jpg`;
+
+      const { error } = await supabase.storage
+        .from("listing-images")
+        .upload(filePath, blob, {
+          contentType: "image/jpeg",
+          upsert: false,
+        });
+
+      if (error) {
+        throw new Error(`图片上传失败：${error.message}`);
+      }
+
+      const { data } = supabase.storage
+        .from("listing-images")
+        .getPublicUrl(filePath);
+
+      return data.publicUrl;
+    },
+    [supabaseEnabled, currentUser]
   );
 
   const validateCreateInput = (input: CreateListingInput): string | null => {
     if (!input.condoName.trim()) return "请填写公寓名称";
     if (!input.title.trim()) return "请填写房源标题";
-    if (!input.monthlyRentRm || input.monthlyRentRm < 100 || input.monthlyRentRm > 20000) {
+    if (
+      !input.monthlyRentRm ||
+      input.monthlyRentRm < 100 ||
+      input.monthlyRentRm > 20000
+    ) {
       return "请填写合理的月租金额（RM 100 - RM 20,000）";
     }
     const leaseCheck = validateLeaseRange(input.startDate, input.endDate);
@@ -319,23 +798,101 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
   };
 
   const createListing = useCallback(
-    (input: CreateListingInput) => {
+    async (input: CreateListingInput) => {
       if (!currentUser) {
         return { ok: false as const, error: "请先登录后再发布房源" };
       }
       const err = validateCreateInput(input);
       if (err) return { ok: false as const, error: err };
 
+      const imageUrls =
+        input.imageUrls.length > 0
+          ? input.imageUrls
+          : ["/images/rooms/medium-room.jpg"];
+
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) {
+          return { ok: false as const, error: "Supabase 未正确初始化" };
+        }
+
+        const expiresAt = new Date(
+          Date.now() + LISTING_EXPIRE_DAYS * 86400_000
+        ).toISOString();
+
+        const { data: inserted, error: insertError } = await supabase
+          .from("listings")
+          .insert({
+            user_id: currentUser.id,
+            author_name: currentUser.name.split(" ")[0],
+            author_school_tag: currentUser.schoolTag,
+            school_area: input.schoolArea,
+            condo_name: input.condoName.trim(),
+            title: input.title.trim(),
+            room_type: input.roomType,
+            monthly_rent_rm: Math.round(input.monthlyRentRm),
+            start_date: input.startDate,
+            end_date: input.endDate,
+            gender_pref: input.genderPref,
+            landlord_consent: input.landlordConsent,
+            deposit_type: input.depositType,
+            utility_type: input.utilityType,
+            tags: input.tags,
+            description: input.description.trim(),
+            image_urls: imageUrls,
+            has_wechat: Boolean(input.wechatId.trim()),
+            has_whatsapp: Boolean(input.whatsappNumber.trim()),
+            has_xiaohongshu: Boolean(input.xiaohongshuId.trim()),
+            status: "active",
+            expires_at: expiresAt,
+          })
+          .select("*")
+          .single();
+
+        if (insertError || !inserted) {
+          return {
+            ok: false as const,
+            error: `发布失败：${insertError?.message || "请检查租期与必填项"}`,
+          };
+        }
+
+        const { error: contactError } = await supabase
+          .from("listing_contacts")
+          .insert({
+            listing_id: inserted.id,
+            wechat_id: input.wechatId.trim() || null,
+            whatsapp_number: input.whatsappNumber.trim() || null,
+            xiaohongshu_id: input.xiaohongshuId.trim() || null,
+          });
+
+        if (contactError) {
+          await supabase.from("listings").delete().eq("id", inserted.id);
+          return {
+            ok: false as const,
+            error: `保存联系方式失败：${contactError.message}`,
+          };
+        }
+
+        const mapped = mapDbRowToListing(inserted as DbListingRow);
+        setListings((prev) => [mapped, ...prev]);
+        setContacts((prev) => ({
+          ...prev,
+          [mapped.id]: {
+            listingId: mapped.id,
+            wechatId: input.wechatId.trim() || undefined,
+            whatsappNumber: input.whatsappNumber.trim() || undefined,
+            xiaohongshuId: input.xiaohongshuId.trim() || undefined,
+          },
+        }));
+        return { ok: true as const, listing: mapped };
+      }
+
+      // Demo mode
       const id = `lst-${Date.now().toString(36)}`;
       const nowIso = new Date().toISOString();
       const expiresAt = new Date(
         Date.now() + LISTING_EXPIRE_DAYS * 86400_000
       ).toISOString();
-
-      const imageUrls =
-        input.imageUrls.length > 0
-          ? input.imageUrls
-          : ["/images/rooms/medium-room.jpg"];
 
       const newListing: Listing = {
         id,
@@ -379,11 +936,11 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       setContacts((prev) => ({ ...prev, [id]: newContact }));
       return { ok: true as const, listing: newListing };
     },
-    [currentUser]
+    [currentUser, supabaseEnabled]
   );
 
   const updateListing = useCallback(
-    (listingId: string, input: CreateListingInput) => {
+    async (listingId: string, input: CreateListingInput) => {
       if (!currentUser) {
         return { ok: false as const, error: "请先登录" };
       }
@@ -393,6 +950,81 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       }
       const err = validateCreateInput(input);
       if (err) return { ok: false as const, error: err };
+
+      const imageUrls =
+        input.imageUrls.length > 0 ? input.imageUrls : existing.imageUrls;
+
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) {
+          return { ok: false as const, error: "Supabase 未初始化" };
+        }
+
+        const { data: updatedRow, error: updateErr } = await supabase
+          .from("listings")
+          .update({
+            school_area: input.schoolArea,
+            condo_name: input.condoName.trim(),
+            title: input.title.trim(),
+            room_type: input.roomType,
+            monthly_rent_rm: Math.round(input.monthlyRentRm),
+            start_date: input.startDate,
+            end_date: input.endDate,
+            gender_pref: input.genderPref,
+            landlord_consent: input.landlordConsent,
+            deposit_type: input.depositType,
+            utility_type: input.utilityType,
+            tags: input.tags,
+            description: input.description.trim(),
+            image_urls: imageUrls,
+            has_wechat: Boolean(input.wechatId.trim()),
+            has_whatsapp: Boolean(input.whatsappNumber.trim()),
+            has_xiaohongshu: Boolean(input.xiaohongshuId.trim()),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", listingId)
+          .eq("user_id", currentUser.id)
+          .select("*")
+          .single();
+
+        if (updateErr || !updatedRow) {
+          return {
+            ok: false as const,
+            error: `更新失败：${updateErr?.message || "请重试"}`,
+          };
+        }
+
+        const { error: contactErr } = await supabase
+          .from("listing_contacts")
+          .upsert({
+            listing_id: listingId,
+            wechat_id: input.wechatId.trim() || null,
+            whatsapp_number: input.whatsappNumber.trim() || null,
+            xiaohongshu_id: input.xiaohongshuId.trim() || null,
+          });
+
+        if (contactErr) {
+          return {
+            ok: false as const,
+            error: `更新联系方式失败：${contactErr.message}`,
+          };
+        }
+
+        const mapped = mapDbRowToListing(updatedRow as DbListingRow);
+        setListings((prev) =>
+          prev.map((item) => (item.id === listingId ? mapped : item))
+        );
+        setContacts((prev) => ({
+          ...prev,
+          [listingId]: {
+            listingId,
+            wechatId: input.wechatId.trim() || undefined,
+            whatsappNumber: input.whatsappNumber.trim() || undefined,
+            xiaohongshuId: input.xiaohongshuId.trim() || undefined,
+          },
+        }));
+        return { ok: true as const, listing: mapped };
+      }
 
       const updated: Listing = {
         ...existing,
@@ -409,8 +1041,7 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         utilityType: input.utilityType,
         tags: input.tags,
         description: input.description.trim(),
-        imageUrls:
-          input.imageUrls.length > 0 ? input.imageUrls : existing.imageUrls,
+        imageUrls,
         availableChannels: {
           wechat: Boolean(input.wechatId.trim()),
           whatsapp: Boolean(input.whatsappNumber.trim()),
@@ -419,42 +1050,65 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         updatedAt: new Date().toISOString(),
       };
 
-      const updatedContact: ListingContact = {
-        listingId,
-        wechatId: input.wechatId.trim() || undefined,
-        whatsappNumber: input.whatsappNumber.trim() || undefined,
-        xiaohongshuId: input.xiaohongshuId.trim() || undefined,
-      };
-
       setListings((prev) =>
         prev.map((item) => (item.id === listingId ? updated : item))
       );
-      setContacts((prev) => ({ ...prev, [listingId]: updatedContact }));
+      setContacts((prev) => ({
+        ...prev,
+        [listingId]: {
+          listingId,
+          wechatId: input.wechatId.trim() || undefined,
+          whatsappNumber: input.whatsappNumber.trim() || undefined,
+          xiaohongshuId: input.xiaohongshuId.trim() || undefined,
+        },
+      }));
       return { ok: true as const, listing: updated };
     },
-    [currentUser, listings]
+    [currentUser, listings, supabaseEnabled]
   );
 
   const markAsRented = useCallback(
-    (listingId: string) => {
+    async (listingId: string) => {
       if (!currentUser) return;
+      const nowIso = new Date().toISOString();
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("listings")
+          .update({ status: "rented", updated_at: nowIso })
+          .eq("id", listingId)
+          .eq("user_id", currentUser.id);
+      }
       setListings((prev) =>
         prev.map((item) =>
           item.id === listingId && item.userId === currentUser.id
-            ? { ...item, status: "rented", updatedAt: new Date().toISOString() }
+            ? { ...item, status: "rented", updatedAt: nowIso }
             : item
         )
       );
     },
-    [currentUser]
+    [currentUser, supabaseEnabled]
   );
 
   const relistListing = useCallback(
-    (listingId: string) => {
+    async (listingId: string) => {
       if (!currentUser) return;
+      const nowIso = new Date().toISOString();
       const nextExpiry = new Date(
         Date.now() + LISTING_EXPIRE_DAYS * 86400_000
       ).toISOString();
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("listings")
+          .update({
+            status: "active",
+            expires_at: nextExpiry,
+            updated_at: nowIso,
+          })
+          .eq("id", listingId)
+          .eq("user_id", currentUser.id);
+      }
       setListings((prev) =>
         prev.map((item) =>
           item.id === listingId && item.userId === currentUser.id
@@ -462,42 +1116,33 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
                 ...item,
                 status: "active",
                 expiresAt: nextExpiry,
-                updatedAt: new Date().toISOString(),
+                updatedAt: nowIso,
               }
             : item
         )
       );
     },
-    [currentUser]
+    [currentUser, supabaseEnabled]
   );
 
   const renewListing = useCallback(
-    (listingId: string) => {
-      if (!currentUser) return;
-      const nextExpiry = new Date(
-        Date.now() + LISTING_EXPIRE_DAYS * 86400_000
-      ).toISOString();
-      setListings((prev) =>
-        prev.map((item) =>
-          item.id === listingId && item.userId === currentUser.id
-            ? {
-                ...item,
-                status: "active",
-                expiresAt: nextExpiry,
-                updatedAt: new Date().toISOString(),
-              }
-            : item
-        )
-      );
+    async (listingId: string) => {
+      await relistListing(listingId);
     },
-    [currentUser]
+    [relistListing]
   );
 
   const deleteListing = useCallback(
-    (listingId: string) => {
+    async (listingId: string) => {
       if (!currentUser) return;
-      const target = listings.find((item) => item.id === listingId);
-      if (!target || target.userId !== currentUser.id) return;
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("listings")
+          .delete()
+          .eq("id", listingId)
+          .eq("user_id", currentUser.id);
+      }
       setListings((prev) => prev.filter((item) => item.id !== listingId));
       setContacts((prev) => {
         const copy = { ...prev };
@@ -505,19 +1150,22 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         return copy;
       });
     },
-    [currentUser, listings]
+    [currentUser, supabaseEnabled]
   );
 
   const resetDemoData = useCallback(() => {
+    if (supabaseEnabled) return;
     setListings(INITIAL_LISTINGS);
     setContacts(INITIAL_CONTACTS);
     setUnlockLogs([]);
-    setCurrentUserId(null);
+    setDemoUserId(null);
     window.localStorage.removeItem(STORAGE_KEY);
-  }, []);
+  }, [supabaseEnabled]);
 
   const value: RRentContextValue = {
+    backendMode,
     hydrated,
+    loadingListings,
     currentUser,
     demoUsers: DEMO_USERS,
     listings,
@@ -526,12 +1174,15 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     openLoginModal,
     closeLoginModal,
     loginAs,
+    loginWithGoogle,
     logout,
+    refreshListings,
     getListingById,
     getOwnerContactForEdit,
     getUnlockedContact,
     getRemainingUnlocksToday,
     unlockContact,
+    uploadListingImage,
     createListing,
     updateListing,
     markAsRented,
@@ -541,7 +1192,9 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     resetDemoData,
   };
 
-  return <RRentContext.Provider value={value}>{children}</RRentContext.Provider>;
+  return (
+    <RRentContext.Provider value={value}>{children}</RRentContext.Provider>
+  );
 }
 
 export function useRRent() {

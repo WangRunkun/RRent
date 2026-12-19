@@ -1,31 +1,40 @@
--- RRent: 马来西亚学生二手转租平台 Supabase PostgreSQL 建表脚本（阶段二接入备用）
--- 核心特性：
--- 1. 数据库层强校验租期 <= 365 天（不超过 1 年）
--- 2. 联系方式独立拆表 + RLS 禁止匿名直读（方案 A）
--- 3. 每日每账号最多解锁 10 套不同房源（同一套重复查看不扣次）
--- 4. 30 天自动过期机制 + 已转出立即隐藏联系方式
+-- RRent: 马来西亚学生二手转租平台 Supabase PostgreSQL 一键初始化脚本（阶段二）
+-- 在 Supabase Dashboard -> SQL Editor 中完整复制粘贴并点击 Run 即可一次建好：
+-- 1. listings / listing_contacts / contact_unlock_logs 三张核心表
+-- 2. 数据库层强校验租期 <= 365 天（不超过 1 年）
+-- 3. 方案 A 隐私保护：联系方式独立表 + RLS 禁止匿名直读 + 马来西亚时区每日 10 次限流 RPC
+-- 4. 30 天自动过期机制 + 已转出自动隐藏联系方式
+-- 5. listing-images 图片云存储桶与上传权限策略
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+-- ============================================================
 -- 1. 房源公开信息表
+-- ============================================================
 CREATE TABLE IF NOT EXISTS public.listings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL DEFAULT '同学',
+  author_school_tag TEXT,
   school_area TEXT NOT NULL CHECK (school_area IN ('um', 'sunway')),
   condo_name TEXT NOT NULL,
   title TEXT NOT NULL,
   room_type TEXT NOT NULL CHECK (room_type IN ('master', 'medium', 'small', 'studio', 'whole', 'partition')),
-  monthly_rent_rm INTEGER NOT NULL CHECK (monthly_rent_rm > 0 AND monthly_rent_rm <= 20000),
+  monthly_rent_rm INTEGER NOT NULL CHECK (monthly_rent_rm >= 100 AND monthly_rent_rm <= 20000),
   start_date DATE NOT NULL,
   end_date DATE NOT NULL,
   gender_pref TEXT NOT NULL DEFAULT 'any' CHECK (gender_pref IN ('female', 'male', 'any')),
   landlord_consent TEXT NOT NULL DEFAULT 'approved' CHECK (landlord_consent IN ('approved', 'negotiable', 'transfer')),
   deposit_type TEXT NOT NULL DEFAULT 'deposit_1_1',
-  utility_type TEXT NOT NULL DEFAULT 'included',
+  utility_type TEXT NOT NULL DEFAULT 'submeter_ac',
   tags TEXT[] NOT NULL DEFAULT '{}',
   description TEXT NOT NULL,
   image_urls TEXT[] NOT NULL DEFAULT '{}',
+  has_wechat BOOLEAN NOT NULL DEFAULT false,
+  has_whatsapp BOOLEAN NOT NULL DEFAULT false,
+  has_xiaohongshu BOOLEAN NOT NULL DEFAULT false,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'rented', 'expired', 'deleted')),
+  unlock_count INTEGER NOT NULL DEFAULT 0,
   expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -35,7 +44,9 @@ CREATE TABLE IF NOT EXISTS public.listings (
   )
 );
 
+-- ============================================================
 -- 2. 联系方式隐私独立表（前端匿名不可直读）
+-- ============================================================
 CREATE TABLE IF NOT EXISTS public.listing_contacts (
   listing_id UUID PRIMARY KEY REFERENCES public.listings(id) ON DELETE CASCADE,
   wechat_id TEXT,
@@ -48,48 +59,57 @@ CREATE TABLE IF NOT EXISTS public.listing_contacts (
   )
 );
 
--- 3. 联系方式解锁记录表（每日限额 10 套）
+-- ============================================================
+-- 3. 联系方式解锁记录表（马来西亚时区每日限额 10 套）
+-- ============================================================
 CREATE TABLE IF NOT EXISTS public.contact_unlock_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   viewer_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   listing_id UUID NOT NULL REFERENCES public.listings(id) ON DELETE CASCADE,
-  unlock_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  unlock_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::DATE),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (viewer_id, listing_id)
 );
 
 -- 索引优化
 CREATE INDEX IF NOT EXISTS idx_listings_area_status ON public.listings (school_area, status, expires_at DESC);
-CREATE INDEX IF NOT EXISTS idx_listings_user ON public.listings (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_listings_user ON public.listings (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_unlock_logs_daily ON public.contact_unlock_logs (viewer_id, unlock_date);
 
--- 开启行级安全策略 (RLS)
+-- ============================================================
+-- 4. 行级安全策略 (RLS)
+-- ============================================================
 ALTER TABLE public.listings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.listing_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_unlock_logs ENABLE ROW LEVEL SECURITY;
 
--- listings 策略：任何人可浏览在租且未过期的房源；房主可查看与管理自己的所有房源
+DROP POLICY IF EXISTS "Public can view active listings" ON public.listings;
 CREATE POLICY "Public can view active listings"
   ON public.listings FOR SELECT
   USING (status = 'active' AND expires_at > NOW());
 
+DROP POLICY IF EXISTS "Owners can view own listings" ON public.listings;
 CREATE POLICY "Owners can view own listings"
   ON public.listings FOR SELECT
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Authenticated users can insert own listings" ON public.listings;
 CREATE POLICY "Authenticated users can insert own listings"
   ON public.listings FOR INSERT
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Owners can update own listings" ON public.listings;
 CREATE POLICY "Owners can update own listings"
   ON public.listings FOR UPDATE
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Owners can delete own listings" ON public.listings;
 CREATE POLICY "Owners can delete own listings"
   ON public.listings FOR DELETE
   USING (auth.uid() = user_id);
 
--- listing_contacts 策略：仅房主本人可读写；其他人必须通过安全 RPC 函数解锁
+-- 联系方式表：仅房主本人可直接读写，其他人只能走下面的安全 RPC
+DROP POLICY IF EXISTS "Owners can manage own contacts" ON public.listing_contacts;
 CREATE POLICY "Owners can manage own contacts"
   ON public.listing_contacts FOR ALL
   USING (
@@ -97,20 +117,29 @@ CREATE POLICY "Owners can manage own contacts"
       SELECT 1 FROM public.listings l
       WHERE l.id = listing_id AND l.user_id = auth.uid()
     )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.listings l
+      WHERE l.id = listing_id AND l.user_id = auth.uid()
+    )
   );
 
--- contact_unlock_logs 策略：用户仅可查看自己的解锁记录
+DROP POLICY IF EXISTS "Users can view own unlock logs" ON public.contact_unlock_logs;
 CREATE POLICY "Users can view own unlock logs"
   ON public.contact_unlock_logs FOR SELECT
   USING (auth.uid() = viewer_id);
 
--- 安全 RPC：登录后解锁联系方式（检查在租状态 + 每日 10 套限流）
+-- ============================================================
+-- 5. 安全 RPC：方案 A 解锁联系方式（每日 10 套限流，按大马时间 0 点重置）
+-- ============================================================
 CREATE OR REPLACE FUNCTION public.unlock_listing_contact(p_listing_id UUID)
 RETURNS TABLE (
   wechat_id TEXT,
   whatsapp_number TEXT,
   xiaohongshu_id TEXT,
-  remaining_today INTEGER
+  remaining_today INTEGER,
+  already_unlocked BOOLEAN
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -118,40 +147,66 @@ SET search_path = public
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
-  v_already_unlocked BOOLEAN;
+  v_owner_id UUID;
+  v_status TEXT;
+  v_expires_at TIMESTAMPTZ;
+  v_my_today DATE := (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::DATE;
+  v_already BOOLEAN;
   v_today_count INTEGER;
-  v_listing_active BOOLEAN;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'LOGIN_REQUIRED';
   END IF;
 
-  SELECT EXISTS (
-    SELECT 1 FROM public.listings
-    WHERE id = p_listing_id AND status = 'active' AND expires_at > NOW()
-  ) INTO v_listing_active;
+  SELECT l.user_id, l.status, l.expires_at
+  INTO v_owner_id, v_status, v_expires_at
+  FROM public.listings l
+  WHERE l.id = p_listing_id;
 
-  IF NOT v_listing_active THEN
+  IF v_owner_id IS NULL THEN
+    RAISE EXCEPTION 'NOT_FOUND';
+  END IF;
+
+  SELECT COUNT(*) INTO v_today_count
+  FROM public.contact_unlock_logs
+  WHERE viewer_id = v_uid AND unlock_date = v_my_today;
+
+  -- 房主看自己的房源不扣次数
+  IF v_owner_id = v_uid THEN
+    RETURN QUERY
+    SELECT
+      c.wechat_id,
+      c.whatsapp_number,
+      c.xiaohongshu_id,
+      GREATEST(0, 10 - v_today_count) AS remaining_today,
+      TRUE AS already_unlocked
+    FROM public.listing_contacts c
+    WHERE c.listing_id = p_listing_id;
+    RETURN;
+  END IF;
+
+  -- 已转出或已过期则拒绝返回联系方式
+  IF v_status <> 'active' OR v_expires_at <= NOW() THEN
     RAISE EXCEPTION 'LISTING_UNAVAILABLE';
   END IF;
 
   SELECT EXISTS (
     SELECT 1 FROM public.contact_unlock_logs
     WHERE viewer_id = v_uid AND listing_id = p_listing_id
-  ) INTO v_already_unlocked;
+  ) INTO v_already;
 
-  SELECT COUNT(*) INTO v_today_count
-  FROM public.contact_unlock_logs
-  WHERE viewer_id = v_uid AND unlock_date = CURRENT_DATE;
-
-  IF NOT v_already_unlocked THEN
+  IF NOT v_already THEN
     IF v_today_count >= 10 THEN
       RAISE EXCEPTION 'DAILY_LIMIT_REACHED';
     END IF;
 
     INSERT INTO public.contact_unlock_logs (viewer_id, listing_id, unlock_date)
-    VALUES (v_uid, p_listing_id, CURRENT_DATE)
+    VALUES (v_uid, p_listing_id, v_my_today)
     ON CONFLICT (viewer_id, listing_id) DO NOTHING;
+
+    UPDATE public.listings
+    SET unlock_count = unlock_count + 1
+    WHERE id = p_listing_id;
 
     v_today_count := v_today_count + 1;
   END IF;
@@ -161,8 +216,81 @@ BEGIN
     c.wechat_id,
     c.whatsapp_number,
     c.xiaohongshu_id,
-    GREATEST(0, 10 - v_today_count) AS remaining_today
+    GREATEST(0, 10 - v_today_count) AS remaining_today,
+    v_already AS already_unlocked
   FROM public.listing_contacts c
   WHERE c.listing_id = p_listing_id;
 END;
 $$;
+
+-- 获取当前用户已解锁过的在租房源联系方式 & 今日已使用次数
+CREATE OR REPLACE FUNCTION public.get_my_unlock_state()
+RETURNS TABLE (
+  listing_id UUID,
+  wechat_id TEXT,
+  whatsapp_number TEXT,
+  xiaohongshu_id TEXT,
+  unlock_date DATE
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    c.listing_id,
+    c.wechat_id,
+    c.whatsapp_number,
+    c.xiaohongshu_id,
+    u.unlock_date
+  FROM public.contact_unlock_logs u
+  JOIN public.listings l ON l.id = u.listing_id
+  JOIN public.listing_contacts c ON c.listing_id = l.id
+  WHERE u.viewer_id = v_uid
+    AND l.status = 'active'
+    AND l.expires_at > NOW();
+END;
+$$;
+
+-- ============================================================
+-- 6. 图片云存储桶（listing-images）与权限策略
+-- ============================================================
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'listing-images',
+  'listing-images',
+  TRUE,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public can view listing images" ON storage.objects;
+CREATE POLICY "Public can view listing images"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'listing-images');
+
+DROP POLICY IF EXISTS "Authenticated users can upload own listing images" ON storage.objects;
+CREATE POLICY "Authenticated users can upload own listing images"
+  ON storage.objects FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'listing-images'
+    AND (storage.foldername(name))[1] = auth.uid()::TEXT
+  );
+
+DROP POLICY IF EXISTS "Users can delete own listing images" ON storage.objects;
+CREATE POLICY "Users can delete own listing images"
+  ON storage.objects FOR DELETE
+  TO authenticated
+  USING (
+    bucket_id = 'listing-images'
+    AND (storage.foldername(name))[1] = auth.uid()::TEXT
+  );

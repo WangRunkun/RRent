@@ -242,8 +242,8 @@ export default function MyListingsPage() {
                         <>
                           <button
                             type="button"
-                            onClick={() => {
-                              markAsRented(item.id);
+                            onClick={async () => {
+                              await markAsRented(item.id);
                               showToast("已标记为「已转出」，联系方式已自动隐藏");
                             }}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
@@ -254,8 +254,8 @@ export default function MyListingsPage() {
 
                           <button
                             type="button"
-                            onClick={() => {
-                              renewListing(item.id);
+                            onClick={async () => {
+                              await renewListing(item.id);
                               showToast(`擦亮成功！已续期 ${LISTING_EXPIRE_DAYS} 天并置顶`);
                             }}
                             className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
@@ -267,8 +267,8 @@ export default function MyListingsPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            relistListing(item.id);
+                          onClick={async () => {
+                            await relistListing(item.id);
                             showToast("已重新上架并在首页恢复展示");
                           }}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-[#0f766e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#115e59]"
@@ -291,8 +291,8 @@ export default function MyListingsPage() {
                           <span className="text-xs text-rose-600">确认删除？</span>
                           <button
                             type="button"
-                            onClick={() => {
-                              deleteListing(item.id);
+                            onClick={async () => {
+                              await deleteListing(item.id);
                               setConfirmDeleteId(null);
                               showToast("房源已删除");
                             }}

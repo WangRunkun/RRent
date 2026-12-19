@@ -43,35 +43,6 @@ const SAMPLE_PHOTOS = [
   { label: "客厅公区示例", url: "/images/rooms/condo-living.jpg" },
 ];
 
-async function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("读取图片失败"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("解析图片失败"));
-      img.onload = () => {
-        const maxWidth = 960;
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const width = Math.round(img.width * scale);
-        const height = Math.round(img.height * scale);
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 function getDefaultDates() {
   const start = new Date();
   start.setDate(start.getDate() + 7);
@@ -90,10 +61,12 @@ function PostListingFormInner() {
   const editId = searchParams.get("edit");
 
   const {
+    backendMode,
     currentUser,
     openLoginModal,
     getListingById,
     getOwnerContactForEdit,
+    uploadListingImage,
     createListing,
     updateListing,
   } = useRRent();
@@ -120,6 +93,7 @@ function PostListingFormInner() {
   const [xiaohongshuId, setXiaohongshuId] = useState("");
 
   const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [initializedEdit, setInitializedEdit] = useState(false);
 
@@ -173,10 +147,12 @@ function PostListingFormInner() {
     try {
       const remainingSlots = Math.max(0, 6 - imageUrls.length);
       const selected = Array.from(files).slice(0, remainingSlots);
-      const compressed = await Promise.all(selected.map(compressImageToDataUrl));
-      setImageUrls((prev) => [...prev, ...compressed]);
-    } catch {
-      setSubmitError("图片上传处理失败，请重试或选择其他图片");
+      const uploadedUrls = await Promise.all(selected.map(uploadListingImage));
+      setImageUrls((prev) => [...prev, ...uploadedUrls]);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "图片上传处理失败，请重试或选择其他图片"
+      );
     } finally {
       setUploading(false);
       e.target.value = "";
@@ -195,7 +171,7 @@ function PostListingFormInner() {
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
 
@@ -204,6 +180,7 @@ function PostListingFormInner() {
       return;
     }
 
+    setSubmitting(true);
     const payload = {
       schoolArea,
       condoName,
@@ -226,8 +203,10 @@ function PostListingFormInner() {
 
     const result =
       isEditing && editId
-        ? updateListing(editId, payload)
-        : createListing(payload);
+        ? await updateListing(editId, payload)
+        : await createListing(payload);
+
+    setSubmitting(false);
 
     if (!result.ok) {
       setSubmitError(result.error);
@@ -634,33 +613,34 @@ function PostListingFormInner() {
               )}
             </div>
 
-            {/* Demo convenience: quick attach sample condo images */}
-            <div className="rounded-xl bg-zinc-50 p-3">
-              <p className="flex items-center gap-1 text-[11px] font-medium text-zinc-500">
-                <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-                快速体验（手边没图时，可点选内置示例房源图）：
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {SAMPLE_PHOTOS.map((sample) => {
-                  const chosen = imageUrls.includes(sample.url);
-                  return (
-                    <button
-                      key={sample.url}
-                      type="button"
-                      onClick={() => toggleSamplePhoto(sample.url)}
-                      className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                        chosen
-                          ? "bg-[#0f766e] text-white"
-                          : "border border-[#eae7e1] bg-white text-zinc-600 hover:bg-zinc-100"
-                      }`}
-                    >
-                      {chosen ? "✓ " : "+ "}
-                      {sample.label}
-                    </button>
-                  );
-                })}
+            {backendMode === "demo" && (
+              <div className="rounded-xl bg-zinc-50 p-3">
+                <p className="flex items-center gap-1 text-[11px] font-medium text-zinc-500">
+                  <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+                  快速体验（手边没图时，可点选内置示例房源图）：
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {SAMPLE_PHOTOS.map((sample) => {
+                    const chosen = imageUrls.includes(sample.url);
+                    return (
+                      <button
+                        key={sample.url}
+                        type="button"
+                        onClick={() => toggleSamplePhoto(sample.url)}
+                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                          chosen
+                            ? "bg-[#0f766e] text-white"
+                            : "border border-[#eae7e1] bg-white text-zinc-600 hover:bg-zinc-100"
+                        }`}
+                      >
+                        {chosen ? "✓ " : "+ "}
+                        {sample.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* 5. 联系方式（隐私保护） */}
@@ -732,10 +712,14 @@ function PostListingFormInner() {
             </Link>
             <button
               type="submit"
-              disabled={!leaseCheck.valid || uploading}
+              disabled={!leaseCheck.valid || uploading || submitting}
               className="rounded-xl bg-[#0f766e] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#115e59] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isEditing ? "保存修改" : "立即发布转租"}
+              {submitting
+                ? "正在保存..."
+                : isEditing
+                  ? "保存修改"
+                  : "立即发布转租"}
             </button>
           </div>
         </form>

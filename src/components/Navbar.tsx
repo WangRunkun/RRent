@@ -19,6 +19,7 @@ import { DAILY_CONTACT_UNLOCK_LIMIT } from "@/lib/constants";
 export function Navbar() {
   const pathname = usePathname();
   const {
+    backendMode,
     currentUser,
     demoUsers,
     openLoginModal,
@@ -158,43 +159,49 @@ export function Navbar() {
                       管理我的房源
                     </Link>
 
-                    <div className="px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-400">
-                      切换本地演示学生账号
-                    </div>
-                    {demoUsers
-                      .filter((u) => u.id !== currentUser.id)
-                      .map((u) => (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => {
-                            loginAs(u.id);
-                            setMenuOpen(false);
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-                        >
-                          <UserCheck className="h-4 w-4 text-zinc-400" />
-                          <span>切到 {u.name}</span>
-                        </button>
-                      ))}
+                    {backendMode === "demo" && (
+                      <>
+                        <div className="px-3 pt-2 pb-1 text-[11px] font-medium text-zinc-400">
+                          切换本地演示学生账号
+                        </div>
+                        {demoUsers
+                          .filter((u) => u.id !== currentUser.id)
+                          .map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => {
+                                loginAs(u.id);
+                                setMenuOpen(false);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+                            >
+                              <UserCheck className="h-4 w-4 text-zinc-400" />
+                              <span>切到 {u.name}</span>
+                            </button>
+                          ))}
+                      </>
+                    )}
                   </div>
 
                   <div className="border-t border-zinc-100 pt-1">
+                    {backendMode === "demo" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetDemoData();
+                          setMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
+                      >
+                        <RotateCcw className="h-4 w-4 text-zinc-400" />
+                        重置演示数据
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        resetDemoData();
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-50"
-                    >
-                      <RotateCcw className="h-4 w-4 text-zinc-400" />
-                      重置演示数据
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        logout();
+                        void logout();
                         setMenuOpen(false);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50"

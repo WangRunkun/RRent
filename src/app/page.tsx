@@ -28,7 +28,7 @@ type AreaFilter = "all" | SchoolArea;
 type SortOption = "latest" | "rent_asc" | "duration_asc";
 
 export default function HomePage() {
-  const { listings } = useRRent();
+  const { listings, loadingListings } = useRRent();
 
   const [area, setArea] = useState<AreaFilter>("all");
   const [keyword, setKeyword] = useState("");
@@ -383,7 +383,23 @@ export default function HomePage() {
       </div>
 
       {/* Listings Grid */}
-      {filteredListings.length > 0 ? (
+      {loadingListings ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="overflow-hidden rounded-2xl border border-[#eae7e1] bg-white animate-pulse"
+            >
+              <div className="aspect-[4/3] w-full bg-zinc-100" />
+              <div className="space-y-3 p-4">
+                <div className="h-5 w-1/3 rounded bg-zinc-100" />
+                <div className="h-4 w-5/6 rounded bg-zinc-100" />
+                <div className="h-3 w-1/2 rounded bg-zinc-100" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredListings.length > 0 ? (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredListings.map((listing) => (
             <ListingCard key={listing.id} listing={listing} />

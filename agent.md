@@ -42,7 +42,7 @@
 
 - **框架**：Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS v4 + `lucide-react`
 - **阶段一（当前）**：本地状态持久化（`localStorage`）+ 模拟 Google 一键登录 + 内置真实感模拟数据与本地公寓图片，便于快速体验交互。
-- **阶段二（计划）**：接入 Supabase（Singapore `ap-southeast-1` 节点，PostgreSQL + RLS + Google OAuth + Storage）并部署至 Vercel。
+- **阶段二（已完成代码接入，待填入密钥上线）**：已接入 `@supabase/supabase-js` + `@supabase/ssr`，支持真实 Google OAuth 登录回调（`/auth/callback`）、Supabase 数据库增删改查、Storage `listing-images` 云图床上传及 `unlock_listing_contact` 服务端限流 RPC；未配置 `.env.local` 时自动降级回本地演示模式。上线操作见 `docs/DEPLOY_STAGE2.md`。
 - **关键目录**：
   - `src/app/page.tsx`：首页找房大厅（片区切换、多维筛选）
   - `src/app/listings/[id]/page.tsx`：房源详情页与方案 A 联系方式解锁
@@ -59,3 +59,4 @@
 - 本机 PowerShell 执行策略禁止运行 `npm.ps1`，命令行统一使用 **`npm.cmd`**（如 `npm.cmd run dev`、`npm.cmd run build`）。
 - 若安装新依赖遇到旧淘宝镜像 `CERT_HAS_EXPIRED` 报错，显式指定新镜像源：
   `npm.cmd install --registry=https://registry.npmmirror.com`
+- **禁止在 `next dev` 运行期间并发执行 `next build`**：两者共用 `.next` 目录，执行 `next build` 会覆写开发服务器的 CSS/JS 静态资源导致页面样式丢失；如已执行构建校验，务必先停掉并清理 `.next` 后再重启 `npm.cmd run dev`。

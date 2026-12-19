@@ -21,6 +21,7 @@ import {
   X,
   MessageCircle,
   BookOpen,
+  Loader2,
 } from "lucide-react";
 import { useRRent } from "@/context/RRentContext";
 import {
@@ -59,16 +60,20 @@ export default function ListingDetailPage({
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [pendingUnlockAfterLogin, setPendingUnlockAfterLogin] = useState(false);
 
   useEffect(() => {
     if (pendingUnlockAfterLogin && currentUser && listing) {
       setPendingUnlockAfterLogin(false);
-      const res = unlockContact(listing.id);
-      if (!res.ok) {
-        setUnlockError(res.message);
-      }
+      setUnlocking(true);
+      void unlockContact(listing.id).then((res) => {
+        setUnlocking(false);
+        if (!res.ok) {
+          setUnlockError(res.message);
+        }
+      });
     }
   }, [pendingUnlockAfterLogin, currentUser, listing, unlockContact]);
 
@@ -119,7 +124,7 @@ export default function ListingDetailPage({
     await handleCopy("share", url);
   };
 
-  const handleUnlockClick = () => {
+  const handleUnlockClick = async () => {
     setUnlockError(null);
     if (!currentUser) {
       setPendingUnlockAfterLogin(true);
@@ -129,7 +134,9 @@ export default function ListingDetailPage({
       return;
     }
 
-    const res = unlockContact(listing.id);
+    setUnlocking(true);
+    const res = await unlockContact(listing.id);
+    setUnlocking(false);
     if (!res.ok) {
       setUnlockError(res.message);
     }
@@ -567,11 +574,20 @@ export default function ListingDetailPage({
                 <div>
                   <button
                     type="button"
-                    onClick={handleUnlockClick}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0f766e] px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#115e59]"
+                    disabled={unlocking}
+                    onClick={() => void handleUnlockClick()}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0f766e] px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#115e59] disabled:opacity-60"
                   >
-                    <Lock className="h-4 w-4" />
-                    {currentUser ? "查看联系方式" : "Google 一键登录并查看联系方式"}
+                    {unlocking ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Lock className="h-4 w-4" />
+                    )}
+                    {unlocking
+                      ? "正在验证并获取联系方式..."
+                      : currentUser
+                        ? "查看联系方式"
+                        : "Google 一键登录并查看联系方式"}
                   </button>
 
                   {unlockError && (
@@ -622,10 +638,15 @@ export default function ListingDetailPage({
             </div>
             <button
               type="button"
-              onClick={handleUnlockClick}
-              className="flex-1 rounded-xl bg-[#0f766e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#115e59]"
+              disabled={unlocking}
+              onClick={() => void handleUnlockClick()}
+              className="flex-1 rounded-xl bg-[#0f766e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#115e59] disabled:opacity-60"
             >
-              {currentUser ? "查看联系方式" : "登录查看联系方式"}
+              {unlocking
+                ? "获取中..."
+                : currentUser
+                  ? "查看联系方式"
+                  : "登录查看联系方式"}
             </button>
           </div>
         </div>
