@@ -1,8 +1,7 @@
--- RRent: 马来西亚学生二手转租平台 Supabase PostgreSQL 一键初始化脚本（阶段二）
--- 在 Supabase Dashboard -> SQL Editor 中完整复制粘贴并点击 Run 即可一次建好：
+-- RRent: 马来西亚学生二手转租平台 Supabase PostgreSQL 一键初始化脚本（安全加固版）
 -- 1. listings / listing_contacts / contact_unlock_logs 三张核心表
 -- 2. 数据库层强校验租期 <= 365 天（不超过 1 年）
--- 3. 方案 A 隐私保护：联系方式独立表 + RLS 禁止匿名直读 + 马来西亚时区每日 10 次限流 RPC
+-- 3. 方案 A 隐私保护：联系方式独立表 + RLS (TO authenticated / (select auth.uid())) + 马来西亚时区每日 10 次限流 RPC
 -- 4. 30 天自动过期机制 + 已转出自动隐藏联系方式
 -- 5. listing-images 图片云存储桶与上传权限策略
 
@@ -38,7 +37,6 @@ CREATE TABLE IF NOT EXISTS public.listings (
   expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  -- 硬约束：转租租期必须大于 0 天且不超过 1 年（365 天）
   CONSTRAINT lease_within_one_year CHECK (
     end_date > start_date AND (end_date - start_date) <= 365
   )
@@ -71,10 +69,11 @@ CREATE TABLE IF NOT EXISTS public.contact_unlock_logs (
   UNIQUE (viewer_id, listing_id)
 );
 
--- 索引优化
+-- 索引优化（包含外键索引）
 CREATE INDEX IF NOT EXISTS idx_listings_area_status ON public.listings (school_area, status, expires_at DESC);
 CREATE INDEX IF NOT EXISTS idx_listings_user ON public.listings (user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_unlock_logs_daily ON public.contact_unlock_logs (viewer_id, unlock_date);
+CREATE INDEX IF NOT EXISTS idx_unlock_logs_listing ON public.contact_unlock_logs (listing_id);
 
 -- ============================================================
 -- 4. 行级安全策略 (RLS)
@@ -84,54 +83,64 @@ ALTER TABLE public.listing_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_unlock_logs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public can view active listings" ON public.listings;
-CREATE POLICY "Public can view active listings"
+DROP POLICY IF EXISTS "Anon can view active listings" ON public.listings;
+CREATE POLICY "Anon can view active listings"
   ON public.listings FOR SELECT
+  TO anon
   USING (status = 'active' AND expires_at > NOW());
 
 DROP POLICY IF EXISTS "Owners can view own listings" ON public.listings;
-CREATE POLICY "Owners can view own listings"
+DROP POLICY IF EXISTS "Authenticated can view active or own listings" ON public.listings;
+CREATE POLICY "Authenticated can view active or own listings"
   ON public.listings FOR SELECT
-  USING (auth.uid() = user_id);
+  TO authenticated
+  USING ((status = 'active' AND expires_at > NOW()) OR (select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Authenticated users can insert own listings" ON public.listings;
 CREATE POLICY "Authenticated users can insert own listings"
   ON public.listings FOR INSERT
-  WITH CHECK (auth.uid() = user_id);
+  TO authenticated
+  WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Owners can update own listings" ON public.listings;
 CREATE POLICY "Owners can update own listings"
   ON public.listings FOR UPDATE
-  USING (auth.uid() = user_id);
+  TO authenticated
+  USING ((select auth.uid()) = user_id)
+  WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Owners can delete own listings" ON public.listings;
 CREATE POLICY "Owners can delete own listings"
   ON public.listings FOR DELETE
-  USING (auth.uid() = user_id);
+  TO authenticated
+  USING ((select auth.uid()) = user_id);
 
 -- 联系方式表：仅房主本人可直接读写，其他人只能走下面的安全 RPC
 DROP POLICY IF EXISTS "Owners can manage own contacts" ON public.listing_contacts;
 CREATE POLICY "Owners can manage own contacts"
   ON public.listing_contacts FOR ALL
+  TO authenticated
   USING (
     EXISTS (
       SELECT 1 FROM public.listings l
-      WHERE l.id = listing_id AND l.user_id = auth.uid()
+      WHERE l.id = listing_id AND l.user_id = (select auth.uid())
     )
   )
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.listings l
-      WHERE l.id = listing_id AND l.user_id = auth.uid()
+      WHERE l.id = listing_id AND l.user_id = (select auth.uid())
     )
   );
 
 DROP POLICY IF EXISTS "Users can view own unlock logs" ON public.contact_unlock_logs;
 CREATE POLICY "Users can view own unlock logs"
   ON public.contact_unlock_logs FOR SELECT
-  USING (auth.uid() = viewer_id);
+  TO authenticated
+  USING ((select auth.uid()) = viewer_id);
 
 -- ============================================================
--- 5. 安全 RPC：方案 A 解锁联系方式（每日 10 套限流，按大马时间 0 点重置）
+-- 5. 安全 RPC：方案 A 解锁联系方式（每日 10 套限流，仅 authenticated 可调用）
 -- ============================================================
 CREATE OR REPLACE FUNCTION public.unlock_listing_contact(p_listing_id UUID)
 RETURNS TABLE (
@@ -171,7 +180,6 @@ BEGIN
   FROM public.contact_unlock_logs
   WHERE viewer_id = v_uid AND unlock_date = v_my_today;
 
-  -- 房主看自己的房源不扣次数
   IF v_owner_id = v_uid THEN
     RETURN QUERY
     SELECT
@@ -185,7 +193,6 @@ BEGIN
     RETURN;
   END IF;
 
-  -- 已转出或已过期则拒绝返回联系方式
   IF v_status <> 'active' OR v_expires_at <= NOW() THEN
     RAISE EXCEPTION 'LISTING_UNAVAILABLE';
   END IF;
@@ -223,7 +230,9 @@ BEGIN
 END;
 $$;
 
--- 获取当前用户已解锁过的在租房源联系方式 & 今日已使用次数
+REVOKE ALL ON FUNCTION public.unlock_listing_contact(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.unlock_listing_contact(UUID) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.get_my_unlock_state()
 RETURNS TABLE (
   listing_id UUID,
@@ -259,6 +268,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.get_my_unlock_state() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_unlock_state() TO authenticated;
+
 -- ============================================================
 -- 6. 图片云存储桶（listing-images）与权限策略
 -- ============================================================
@@ -275,6 +287,7 @@ ON CONFLICT (id) DO NOTHING;
 DROP POLICY IF EXISTS "Public can view listing images" ON storage.objects;
 CREATE POLICY "Public can view listing images"
   ON storage.objects FOR SELECT
+  TO anon, authenticated
   USING (bucket_id = 'listing-images');
 
 DROP POLICY IF EXISTS "Authenticated users can upload own listing images" ON storage.objects;
@@ -283,7 +296,20 @@ CREATE POLICY "Authenticated users can upload own listing images"
   TO authenticated
   WITH CHECK (
     bucket_id = 'listing-images'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
+    AND (storage.foldername(name))[1] = (select auth.uid())::TEXT
+  );
+
+DROP POLICY IF EXISTS "Users can update own listing images" ON storage.objects;
+CREATE POLICY "Users can update own listing images"
+  ON storage.objects FOR UPDATE
+  TO authenticated
+  USING (
+    bucket_id = 'listing-images'
+    AND (storage.foldername(name))[1] = (select auth.uid())::TEXT
+  )
+  WITH CHECK (
+    bucket_id = 'listing-images'
+    AND (storage.foldername(name))[1] = (select auth.uid())::TEXT
   );
 
 DROP POLICY IF EXISTS "Users can delete own listing images" ON storage.objects;
@@ -292,5 +318,5 @@ CREATE POLICY "Users can delete own listing images"
   TO authenticated
   USING (
     bucket_id = 'listing-images'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
+    AND (storage.foldername(name))[1] = (select auth.uid())::TEXT
   );
