@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { RRentProvider } from "@/context/RRentContext";
 import { Navbar } from "@/components/Navbar";
@@ -42,6 +43,7 @@ export default function RootLayout({
           <MobileTabBar />
           <LoginModal />
         </RRentProvider>
+        <Analytics />
       </body>
     </html>
   );

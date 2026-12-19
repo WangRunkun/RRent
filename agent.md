@@ -50,7 +50,7 @@
 - **云端基础设施（均已跑通上线）**：
   - **GitHub**：`https://github.com/WangRunkun/RRent`（`main` 分支）
   - **Supabase**：项目 `rrent`（Ref: `tibpkmvaoveptswyrcmo`，节点：`ap-southeast-1` 新加坡）— PostgreSQL + RLS + Google OAuth + Storage `listing-images`
-  - **Vercel**：项目 `wang-ray/rrent`，正式网址 **`https://rrent.vercel.app`**，已关联 GitHub `main` 分支自动部署，已注入 `Production` & `Preview` 环境变量
+  - **Vercel**：项目 `wang-ray/rrent`，正式网址 **`https://rrent.vercel.app`**，已关联 GitHub `main` 分支自动部署，已注入 `Production` & `Preview` 环境变量，已接入 `@vercel/analytics`（流量看板：`https://vercel.com/wang-ray/rrent/analytics`）
 - **双模式兼容**：读取 `.env.local`（或 Vercel 环境变量）时运行真实 Supabase 生产模式；缺失密钥时自动降级回本地演示模式。
 - **核心文件导航**：
   - `src/app/page.tsx`：首页找房大厅（片区切换、多维筛选）
@@ -93,6 +93,10 @@
 - 配置 Vercel CLI、注入 `Production`/`Preview` 环境变量、关联 `WangRunkun/RRent` `main` 分支开启自动部署，正式上线 **`https://rrent.vercel.app`**。
 - 新增隐私政策页 `/privacy`（`src/app/privacy/page.tsx`，Commit `daa5d3a`），完成 Google Cloud OAuth（Public 模式）与 Supabase Auth / URL Configuration 配置，**线上全链路实测跑通**。
 - 编写完整维护与 Debug 手册 `docs/MAINTENANCE.md`，全面更新 `README.md` 与 `agent.md`，并打上 `v1.0.0` 正式版本基线标签。
+
+#### 2026-12-19 · 接入 Vercel Web Analytics 网站流量统计
+- 安装官方 `@vercel/analytics` 并在 `src/app/layout.tsx` 挂载 `<Analytics />`。
+- 线上可在 `https://vercel.com/wang-ray/rrent/analytics` 实时查看独立访客数（Visitors / UV）、页面浏览量（Page Views / PV）、热门房源路径与流量来源。
 
 ### 规划好的下一步（阶段三：打磨体验与冷启动推广）
 

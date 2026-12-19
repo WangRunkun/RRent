@@ -13,6 +13,7 @@
 | **线上正式站** | https://rrent.vercel.app | 生产环境入口（移动端优先 Web App） |
 | **GitHub 仓库** | https://github.com/WangRunkun/RRent | 源码托管，`main` 分支推送即触发 Vercel 自动部署 |
 | **Vercel 项目** | `wang-ray/rrent`（https://vercel.com/wang-ray/rrent） | 托管 Next.js 应用；已配置 `Production` / `Preview` 环境变量 |
+| **Vercel 流量统计** | https://vercel.com/wang-ray/rrent/analytics | 查看独立访客人数（Visitors/UV）、总浏览量（Page Views/PV）、热门房源与来源渠道（已接入 `@vercel/analytics`） |
 | **Supabase 项目** | `rrent`（Ref: `tibpkmvaoveptswyrcmo`，节点：`ap-southeast-1` 新加坡） | PostgreSQL 数据库、RLS、Google OAuth 鉴权、Storage 云图床 |
 | **Supabase 控制台** | https://supabase.com/dashboard/project/tibpkmvaoveptswyrcmo | 表数据查看、SQL Editor、Auth 配置、Logs 排错 |
 | **Google OAuth 回调** | `https://tibpkmvaoveptswyrcmo.supabase.co/auth/v1/callback` | 填在 Google Cloud Console 的 Authorized redirect URIs |
@@ -32,7 +33,7 @@
 d:\RRent
 ├── src/
 │   ├── app/
-│   │   ├── layout.tsx                # 全局布局、Metadata、Navbar、MobileTabBar、LoginModal
+│   │   ├── layout.tsx                # 全局布局、Metadata、Navbar、MobileTabBar、LoginModal、Vercel Analytics
 │   │   ├── globals.css               # Tailwind v4 样式与品牌色变量
 │   │   ├── page.tsx                  # 首页找房大厅（马大/Sunway 片区切换 + 多维筛选 + 热门公寓）
 │   │   ├── listings/[id]/page.tsx    # 房源详情页（多图相册/灯箱 + 避坑卡 + 方案 A 联系方式解锁）
