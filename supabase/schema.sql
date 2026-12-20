@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.listings (
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   author_name TEXT NOT NULL DEFAULT '同学',
   author_school_tag TEXT,
-  school_area TEXT NOT NULL CHECK (school_area IN ('um', 'sunway')),
+  school_area TEXT NOT NULL CHECK (school_area IN ('um', 'sunway', 'upm', 'ukm')),
   condo_name TEXT NOT NULL,
   title TEXT NOT NULL,
   room_type TEXT NOT NULL CHECK (room_type IN ('master', 'medium', 'small', 'studio', 'whole', 'partition')),
@@ -82,6 +82,16 @@ ALTER TABLE public.listings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.listing_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_unlock_logs ENABLE ROW LEVEL SECURITY;
 
+-- 管理员判断函数（仅允许指定管理员邮箱访问后台与留言箱）
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT LOWER(COALESCE((select auth.jwt()) ->> 'email', '')) = 'runkunwangray1020@gmail.com';
+$$;
+
 DROP POLICY IF EXISTS "Public can view active listings" ON public.listings;
 DROP POLICY IF EXISTS "Anon can view active listings" ON public.listings;
 CREATE POLICY "Anon can view active listings"
@@ -94,7 +104,11 @@ DROP POLICY IF EXISTS "Authenticated can view active or own listings" ON public.
 CREATE POLICY "Authenticated can view active or own listings"
   ON public.listings FOR SELECT
   TO authenticated
-  USING ((status = 'active' AND expires_at > NOW()) OR (select auth.uid()) = user_id);
+  USING (
+    (status = 'active' AND expires_at > NOW())
+    OR (select auth.uid()) = user_id
+    OR public.is_admin()
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can insert own listings" ON public.listings;
 CREATE POLICY "Authenticated users can insert own listings"
@@ -106,28 +120,30 @@ DROP POLICY IF EXISTS "Owners can update own listings" ON public.listings;
 CREATE POLICY "Owners can update own listings"
   ON public.listings FOR UPDATE
   TO authenticated
-  USING ((select auth.uid()) = user_id)
-  WITH CHECK ((select auth.uid()) = user_id);
+  USING ((select auth.uid()) = user_id OR public.is_admin())
+  WITH CHECK ((select auth.uid()) = user_id OR public.is_admin());
 
 DROP POLICY IF EXISTS "Owners can delete own listings" ON public.listings;
 CREATE POLICY "Owners can delete own listings"
   ON public.listings FOR DELETE
   TO authenticated
-  USING ((select auth.uid()) = user_id);
+  USING ((select auth.uid()) = user_id OR public.is_admin());
 
--- 联系方式表：仅房主本人可直接读写，其他人只能走下面的安全 RPC
+-- 联系方式表：仅房主本人与管理员可直接读写，其他人只能走下面的安全 RPC
 DROP POLICY IF EXISTS "Owners can manage own contacts" ON public.listing_contacts;
 CREATE POLICY "Owners can manage own contacts"
   ON public.listing_contacts FOR ALL
   TO authenticated
   USING (
-    EXISTS (
+    public.is_admin()
+    OR EXISTS (
       SELECT 1 FROM public.listings l
       WHERE l.id = listing_id AND l.user_id = (select auth.uid())
     )
   )
   WITH CHECK (
-    EXISTS (
+    public.is_admin()
+    OR EXISTS (
       SELECT 1 FROM public.listings l
       WHERE l.id = listing_id AND l.user_id = (select auth.uid())
     )
@@ -320,3 +336,53 @@ CREATE POLICY "Users can delete own listing images"
     bucket_id = 'listing-images'
     AND (storage.foldername(name))[1] = (select auth.uid())::TEXT
   );
+
+-- ============================================================
+-- 7. 联系作者 / 留言反馈表（feedback_messages）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.feedback_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  sender_name TEXT,
+  sender_contact TEXT,
+  category TEXT NOT NULL DEFAULT 'suggestion'
+    CHECK (category IN ('suggestion', 'add_school', 'bug', 'cooperation', 'other')),
+  content TEXT NOT NULL CHECK (char_length(trim(content)) >= 2 AND char_length(content) <= 2000),
+  is_read BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_created ON public.feedback_messages (is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON public.feedback_messages (user_id);
+
+ALTER TABLE public.feedback_messages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can submit feedback" ON public.feedback_messages;
+CREATE POLICY "Anyone can submit feedback"
+  ON public.feedback_messages FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (
+    char_length(trim(content)) >= 2
+    AND char_length(content) <= 2000
+    AND is_read = false
+    AND (user_id IS NULL OR user_id = (select auth.uid()))
+  );
+
+DROP POLICY IF EXISTS "Admin can view feedback" ON public.feedback_messages;
+CREATE POLICY "Admin can view feedback"
+  ON public.feedback_messages FOR SELECT
+  TO authenticated
+  USING (public.is_admin());
+
+DROP POLICY IF EXISTS "Admin can update feedback" ON public.feedback_messages;
+CREATE POLICY "Admin can update feedback"
+  ON public.feedback_messages FOR UPDATE
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "Admin can delete feedback" ON public.feedback_messages;
+CREATE POLICY "Admin can delete feedback"
+  ON public.feedback_messages FOR DELETE
+  TO authenticated
+  USING (public.is_admin());

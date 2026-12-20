@@ -39,6 +39,8 @@ d:\RRent
 │   │   ├── listings/[id]/page.tsx    # 房源详情页（多图相册/灯箱 + 避坑卡 + 方案 A 联系方式解锁）
 │   │   ├── post/page.tsx             # 发布/编辑房源（≤365 天实时校验 + 图片压缩上传 + 联系方式表单）
 │   │   ├── my-listings/page.tsx      # 我的房源管理（标记已转出、擦亮续期 +30 天、重新上架、编辑、删除）
+│   │   ├── contact/page.tsx          # 联系作者与在线留言板（作者小红书 26816585015 一键复制）
+│   │   ├── admin/page.tsx            # 站长管理员后台（仅 runkunwangray1020@gmail.com 可访问）
 │   │   ├── privacy/page.tsx          # 隐私政策页（满足 Google OAuth 生产发布合规要求）
 │   │   └── auth/callback/route.ts    # Google OAuth 登录回调：用 code 换取 Supabase Session Cookie
 │   ├── components/
@@ -83,18 +85,17 @@ d:\RRent
 
 ## 三、常见功能扩展与二次开发指南
 
-### 1. 新增大学片区（例如增加 APU、UPM、UCSI）
+### 1. 新增大学片区（当前已支持 `um` / `sunway` / `upm` / `ukm`，后续如再加 APU / UCSI）
 必须**同时修改前端与数据库约束**：
 1. **前端**：
    - `src/lib/types.ts`：在 `SchoolArea` 联合类型中追加新代号（如 `"apu"`）。
-   - `src/lib/constants.ts`：在 `SCHOOL_AREAS` 中添加中文名、副标题和热门公寓列表。
-   - `src/app/page.tsx` 与 `src/app/post/page.tsx`：将片区按钮循环数组从 `["um", "sunway"]` 改为 `Object.keys(SCHOOL_AREAS) as SchoolArea[]`（若片区超过 3 个，建议把首页顶部改为可横向滚动的标签条）。
+   - `src/lib/constants.ts`：在 `SCHOOL_AREA_KEYS` 与 `SCHOOL_AREAS` 中添加新片区与热门公寓列表（首页与发帖页已动态读取 `SCHOOL_AREA_KEYS`，无需改页面循环）。
 2. **数据库（Supabase SQL Editor 或迁移）**：
    ```sql
    ALTER TABLE public.listings DROP CONSTRAINT IF EXISTS listings_school_area_check;
    ALTER TABLE public.listings
      ADD CONSTRAINT listings_school_area_check
-     CHECK (school_area IN ('um', 'sunway', 'apu', 'upm', 'ucsi'));
+     CHECK (school_area IN ('um', 'sunway', 'upm', 'ukm', 'apu', 'ucsi'));
    ```
 
 ### 2. 调整核心业务参数（限流次数 / 过期天数 / 最大租期）

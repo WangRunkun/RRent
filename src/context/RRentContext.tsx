@@ -13,6 +13,7 @@ import {
   DAILY_CONTACT_UNLOCK_LIMIT,
   LISTING_EXPIRE_DAYS,
   getTodayDateString,
+  isAdminEmail,
   validateLeaseRange,
 } from "@/lib/constants";
 import { DEMO_USERS, INITIAL_CONTACTS, INITIAL_LISTINGS } from "@/lib/mockData";
@@ -21,8 +22,11 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
 import type {
+  CreateFeedbackInput,
   CreateListingInput,
   DemoUser,
+  FeedbackCategory,
+  FeedbackMessage,
   Listing,
   ListingContact,
   ListingStatus,
@@ -36,7 +40,19 @@ interface PersistedState {
   listings: Listing[];
   contacts: Record<string, ListingContact>;
   unlockLogs: UnlockLog[];
+  feedbackMessages?: FeedbackMessage[];
   currentUserId: string | null;
+}
+
+interface DbFeedbackRow {
+  id: string;
+  user_id: string | null;
+  sender_name: string | null;
+  sender_contact: string | null;
+  category: FeedbackCategory;
+  content: string;
+  is_read: boolean;
+  created_at: string;
 }
 
 interface DbListingRow {
@@ -73,8 +89,11 @@ interface RRentContextValue {
   hydrated: boolean;
   loadingListings: boolean;
   currentUser: DemoUser | null;
+  isAdmin: boolean;
   demoUsers: DemoUser[];
   listings: Listing[];
+  feedbackMessages: FeedbackMessage[];
+  loadingFeedback: boolean;
   loginModalOpen: boolean;
   loginPromptMessage: string | null;
   openLoginModal: (promptMessage?: string, onSuccess?: () => void) => void;
@@ -83,8 +102,10 @@ interface RRentContextValue {
   loginWithGoogle: (redirectPath?: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshListings: () => Promise<void>;
+  refreshFeedback: () => Promise<void>;
   getListingById: (id: string) => Listing | undefined;
   getOwnerContactForEdit: (listingId: string) => ListingContact | null;
+  getAdminContact: (listingId: string) => ListingContact | null;
   getUnlockedContact: (listingId: string) => ListingContact | null;
   getRemainingUnlocksToday: () => number;
   unlockContact: (listingId: string) => Promise<UnlockResult>;
@@ -100,6 +121,11 @@ interface RRentContextValue {
   relistListing: (listingId: string) => Promise<void>;
   renewListing: (listingId: string) => Promise<void>;
   deleteListing: (listingId: string) => Promise<void>;
+  submitFeedback: (
+    input: CreateFeedbackInput
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  toggleFeedbackRead: (id: string, isRead: boolean) => Promise<void>;
+  deleteFeedback: (id: string) => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -154,10 +180,25 @@ function deriveSchoolTagFromEmail(email?: string): string {
     return "UM 邮箱认证";
   }
   if (lower.includes("sunway.edu.my")) return "Sunway 邮箱认证";
+  if (lower.includes("upm.edu.my")) return "UPM 邮箱认证";
+  if (lower.includes("ukm.edu.my")) return "UKM 邮箱认证";
   if (lower.includes("taylors.edu.my")) return "Taylor's 邮箱认证";
   if (lower.includes("monash.edu")) return "Monash 邮箱认证";
   if (lower.endsWith(".edu.my")) return "大马高校认证";
   return "Google 已登录";
+}
+
+function mapDbFeedbackRow(row: DbFeedbackRow): FeedbackMessage {
+  return {
+    id: row.id,
+    userId: row.user_id ?? undefined,
+    senderName: row.sender_name ?? undefined,
+    senderContact: row.sender_contact ?? undefined,
+    category: row.category,
+    content: row.content,
+    isRead: Boolean(row.is_read),
+    createdAt: row.created_at,
+  };
 }
 
 function mapSupabaseUser(user: SupabaseUser | null): DemoUser | null {
@@ -246,6 +287,8 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     supabaseEnabled ? {} : INITIAL_CONTACTS
   );
   const [unlockLogs, setUnlockLogs] = useState<UnlockLog[]>([]);
+  const [feedbackMessages, setFeedbackMessages] = useState<FeedbackMessage[]>([]);
+  const [loadingFeedback, setLoadingFeedback] = useState(false);
   const [demoUserId, setDemoUserId] = useState<string | null>(null);
   const [supabaseUser, setSupabaseUser] = useState<DemoUser | null>(null);
 
@@ -261,6 +304,32 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     if (supabaseEnabled) return supabaseUser;
     return DEMO_USERS.find((u) => u.id === demoUserId) ?? null;
   }, [supabaseEnabled, supabaseUser, demoUserId]);
+
+  const isAdmin = useMemo(
+    () => isAdminEmail(currentUser?.email),
+    [currentUser?.email]
+  );
+
+  const fetchFeedbackMessages = useCallback(async (userEmail?: string) => {
+    if (!isAdminEmail(userEmail)) {
+      setFeedbackMessages([]);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    setLoadingFeedback(true);
+    try {
+      const { data, error } = await supabase
+        .from("feedback_messages")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (!error && Array.isArray(data)) {
+        setFeedbackMessages((data as DbFeedbackRow[]).map(mapDbFeedbackRow));
+      }
+    } finally {
+      setLoadingFeedback(false);
+    }
+  }, []);
 
   const fetchSupabaseData = useCallback(async (uid: string | null) => {
     const supabase = getSupabaseBrowserClient();
@@ -354,6 +423,11 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
             setUnlockLogs(
               Array.isArray(parsed.unlockLogs) ? parsed.unlockLogs : []
             );
+            setFeedbackMessages(
+              Array.isArray(parsed.feedbackMessages)
+                ? parsed.feedbackMessages
+                : []
+            );
             setDemoUserId(parsed.currentUserId ?? null);
           }
         }
@@ -374,6 +448,7 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       const mapped = mapSupabaseUser(data.user);
       setSupabaseUser(mapped);
       fetchSupabaseData(mapped?.id ?? null);
+      fetchFeedbackMessages(mapped?.email);
     });
 
     const {
@@ -383,13 +458,14 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       const mapped = mapSupabaseUser(session?.user ?? null);
       setSupabaseUser(mapped);
       fetchSupabaseData(mapped?.id ?? null);
+      fetchFeedbackMessages(mapped?.email);
     });
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [supabaseEnabled, fetchSupabaseData]);
+  }, [supabaseEnabled, fetchSupabaseData, fetchFeedbackMessages]);
 
   // Persist local demo state
   useEffect(() => {
@@ -399,19 +475,34 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         listings,
         contacts,
         unlockLogs,
+        feedbackMessages,
         currentUserId: demoUserId,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
-  }, [supabaseEnabled, hydrated, listings, contacts, unlockLogs, demoUserId]);
+  }, [
+    supabaseEnabled,
+    hydrated,
+    listings,
+    contacts,
+    unlockLogs,
+    feedbackMessages,
+    demoUserId,
+  ]);
 
   const refreshListings = useCallback(async () => {
     if (supabaseEnabled) {
       await fetchSupabaseData(currentUser?.id ?? null);
     }
   }, [supabaseEnabled, fetchSupabaseData, currentUser]);
+
+  const refreshFeedback = useCallback(async () => {
+    if (supabaseEnabled) {
+      await fetchFeedbackMessages(currentUser?.email);
+    }
+  }, [supabaseEnabled, fetchFeedbackMessages, currentUser?.email]);
 
   const openLoginModal = useCallback(
     (promptMessage?: string, onSuccess?: () => void) => {
@@ -487,10 +578,20 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     (listingId: string): ListingContact | null => {
       if (!currentUser) return null;
       const listing = listings.find((item) => item.id === listingId);
-      if (!listing || listing.userId !== currentUser.id) return null;
+      if (!listing || (listing.userId !== currentUser.id && !isAdmin)) {
+        return null;
+      }
       return contacts[listingId] ?? null;
     },
-    [currentUser, listings, contacts]
+    [currentUser, isAdmin, listings, contacts]
+  );
+
+  const getAdminContact = useCallback(
+    (listingId: string): ListingContact | null => {
+      if (!isAdmin) return null;
+      return contacts[listingId] ?? null;
+    },
+    [isAdmin, contacts]
   );
 
   const getRemainingUnlocksToday = useCallback((): number => {
@@ -1073,21 +1174,26 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       const nowIso = new Date().toISOString();
       if (supabaseEnabled) {
         const supabase = getSupabaseBrowserClient();
-        await supabase
-          ?.from("listings")
-          .update({ status: "rented", updated_at: nowIso })
-          .eq("id", listingId)
-          .eq("user_id", currentUser.id);
+        if (supabase) {
+          let query = supabase
+            .from("listings")
+            .update({ status: "rented", updated_at: nowIso })
+            .eq("id", listingId);
+          if (!isAdmin) {
+            query = query.eq("user_id", currentUser.id);
+          }
+          await query;
+        }
       }
       setListings((prev) =>
         prev.map((item) =>
-          item.id === listingId && item.userId === currentUser.id
+          item.id === listingId && (item.userId === currentUser.id || isAdmin)
             ? { ...item, status: "rented", updatedAt: nowIso }
             : item
         )
       );
     },
-    [currentUser, supabaseEnabled]
+    [currentUser, isAdmin, supabaseEnabled]
   );
 
   const relistListing = useCallback(
@@ -1099,19 +1205,24 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       ).toISOString();
       if (supabaseEnabled) {
         const supabase = getSupabaseBrowserClient();
-        await supabase
-          ?.from("listings")
-          .update({
-            status: "active",
-            expires_at: nextExpiry,
-            updated_at: nowIso,
-          })
-          .eq("id", listingId)
-          .eq("user_id", currentUser.id);
+        if (supabase) {
+          let query = supabase
+            .from("listings")
+            .update({
+              status: "active",
+              expires_at: nextExpiry,
+              updated_at: nowIso,
+            })
+            .eq("id", listingId);
+          if (!isAdmin) {
+            query = query.eq("user_id", currentUser.id);
+          }
+          await query;
+        }
       }
       setListings((prev) =>
         prev.map((item) =>
-          item.id === listingId && item.userId === currentUser.id
+          item.id === listingId && (item.userId === currentUser.id || isAdmin)
             ? {
                 ...item,
                 status: "active",
@@ -1122,7 +1233,7 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
         )
       );
     },
-    [currentUser, supabaseEnabled]
+    [currentUser, isAdmin, supabaseEnabled]
   );
 
   const renewListing = useCallback(
@@ -1137,20 +1248,112 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
       if (!currentUser) return;
       if (supabaseEnabled) {
         const supabase = getSupabaseBrowserClient();
-        await supabase
-          ?.from("listings")
-          .delete()
-          .eq("id", listingId)
-          .eq("user_id", currentUser.id);
+        if (supabase) {
+          let query = supabase.from("listings").delete().eq("id", listingId);
+          if (!isAdmin) {
+            query = query.eq("user_id", currentUser.id);
+          }
+          await query;
+        }
       }
-      setListings((prev) => prev.filter((item) => item.id !== listingId));
+      setListings((prev) =>
+        prev.filter(
+          (item) =>
+            !(
+              item.id === listingId &&
+              (item.userId === currentUser.id || isAdmin)
+            )
+        )
+      );
       setContacts((prev) => {
         const copy = { ...prev };
         delete copy[listingId];
         return copy;
       });
     },
-    [currentUser, supabaseEnabled]
+    [currentUser, isAdmin, supabaseEnabled]
+  );
+
+  const submitFeedback = useCallback(
+    async (input: CreateFeedbackInput) => {
+      const content = input.content.trim();
+      if (content.length < 2) {
+        return { ok: false as const, error: "请填写留言内容（至少 2 个字）" };
+      }
+      if (content.length > 2000) {
+        return { ok: false as const, error: "留言内容请控制在 2000 字以内" };
+      }
+
+      const senderName =
+        input.senderName.trim() || currentUser?.name || "匿名同学";
+      const senderContact =
+        input.senderContact.trim() || currentUser?.email || "";
+
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) {
+          return { ok: false as const, error: "数据库连接异常，请稍后重试" };
+        }
+        const { error } = await supabase.from("feedback_messages").insert({
+          user_id: currentUser?.id ?? null,
+          sender_name: senderName || null,
+          sender_contact: senderContact || null,
+          category: input.category,
+          content,
+          is_read: false,
+        });
+        if (error) {
+          return { ok: false as const, error: `提交失败：${error.message}` };
+        }
+        if (isAdmin) {
+          void fetchFeedbackMessages(currentUser?.email);
+        }
+        return { ok: true as const };
+      }
+
+      const newMsg: FeedbackMessage = {
+        id: `fb-${Date.now().toString(36)}`,
+        userId: currentUser?.id,
+        senderName,
+        senderContact: senderContact || undefined,
+        category: input.category,
+        content,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      setFeedbackMessages((prev) => [newMsg, ...prev]);
+      return { ok: true as const };
+    },
+    [currentUser, isAdmin, supabaseEnabled, fetchFeedbackMessages]
+  );
+
+  const toggleFeedbackRead = useCallback(
+    async (id: string, isRead: boolean) => {
+      if (!isAdmin) return;
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase
+          ?.from("feedback_messages")
+          .update({ is_read: isRead })
+          .eq("id", id);
+      }
+      setFeedbackMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, isRead } : m))
+      );
+    },
+    [isAdmin, supabaseEnabled]
+  );
+
+  const deleteFeedback = useCallback(
+    async (id: string) => {
+      if (!isAdmin) return;
+      if (supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        await supabase?.from("feedback_messages").delete().eq("id", id);
+      }
+      setFeedbackMessages((prev) => prev.filter((m) => m.id !== id));
+    },
+    [isAdmin, supabaseEnabled]
   );
 
   const resetDemoData = useCallback(() => {
@@ -1158,6 +1361,7 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     setListings(INITIAL_LISTINGS);
     setContacts(INITIAL_CONTACTS);
     setUnlockLogs([]);
+    setFeedbackMessages([]);
     setDemoUserId(null);
     window.localStorage.removeItem(STORAGE_KEY);
   }, [supabaseEnabled]);
@@ -1167,8 +1371,11 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     hydrated,
     loadingListings,
     currentUser,
+    isAdmin,
     demoUsers: DEMO_USERS,
     listings,
+    feedbackMessages,
+    loadingFeedback,
     loginModalOpen,
     loginPromptMessage,
     openLoginModal,
@@ -1177,8 +1384,10 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     loginWithGoogle,
     logout,
     refreshListings,
+    refreshFeedback,
     getListingById,
     getOwnerContactForEdit,
+    getAdminContact,
     getUnlockedContact,
     getRemainingUnlocksToday,
     unlockContact,
@@ -1189,6 +1398,9 @@ export function RRentProvider({ children }: { children: React.ReactNode }) {
     relistListing,
     renewListing,
     deleteListing,
+    submitFeedback,
+    toggleFeedbackRead,
+    deleteFeedback,
     resetDemoData,
   };
 

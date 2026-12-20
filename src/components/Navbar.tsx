@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   ChevronDown,
   FolderHeart,
+  Shield,
 } from "lucide-react";
 import { useRRent } from "@/context/RRentContext";
 import { DAILY_CONTACT_UNLOCK_LIMIT } from "@/lib/constants";
@@ -21,6 +22,8 @@ export function Navbar() {
   const {
     backendMode,
     currentUser,
+    isAdmin,
+    feedbackMessages,
     demoUsers,
     openLoginModal,
     loginAs,
@@ -42,11 +45,15 @@ export function Navbar() {
   }, []);
 
   const remaining = getRemainingUnlocksToday();
+  const unreadFeedbackCount = isAdmin
+    ? feedbackMessages.filter((m) => !m.isRead).length
+    : 0;
 
   const navItems = [
     { href: "/", label: "找房大厅" },
     { href: "/post", label: "发布转租" },
     { href: "/my-listings", label: "我的房源" },
+    { href: "/contact", label: "联系作者" },
   ];
 
   return (
@@ -67,7 +74,7 @@ export function Navbar() {
               </span>
             </div>
             <span className="hidden text-[11px] text-zinc-500 sm:block">
-              UM · Sunway 1年内短租直连
+              UM · Sunway · UPM · UKM 转租直连
             </span>
           </div>
         </Link>
@@ -93,6 +100,24 @@ export function Navbar() {
               </Link>
             );
           })}
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors ${
+                pathname.startsWith("/admin")
+                  ? "bg-amber-50 text-amber-900"
+                  : "text-amber-700 hover:bg-amber-50"
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              管理后台
+              {unreadFeedbackCount > 0 && (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {unreadFeedbackCount}
+                </span>
+              )}
+            </Link>
+          )}
         </nav>
 
         {/* Actions */}
@@ -150,6 +175,23 @@ export function Navbar() {
                   </div>
 
                   <div className="py-1">
+                    {isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-50"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Shield className="h-4 w-4 text-amber-600" />
+                          管理员后台
+                        </span>
+                        {unreadFeedbackCount > 0 && (
+                          <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {unreadFeedbackCount}
+                          </span>
+                        )}
+                      </Link>
+                    )}
                     <Link
                       href="/my-listings"
                       onClick={() => setMenuOpen(false)}

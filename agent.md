@@ -29,7 +29,10 @@
 
 - **项目名称**：`RRent`（马来西亚学生二手转租平台，中文版，移动端优先响应式 Web App）
 - **正式线上地址**：`https://rrent.vercel.app`
-- **覆盖片区**：首批支持 `马大附近 (um)`、`Sunway 附近 (sunway)`；架构保持在 `src/lib/constants.ts` 与数据库 `CHECK` 约束中可扩展。
+- **覆盖片区**：支持 `UM 附近 (um)`、`Sunway 附近 (sunway)`、`UPM 附近 (upm)`、`UKM 附近 (ukm)`；架构保持在 `src/lib/constants.ts` 与数据库 `CHECK` 约束中可扩展。
+- **作者与管理员配置**：
+  - 联系作者页（`/contact`）公开展示作者小红书号 `26816585015`（一键复制）与免登录留言板（存入 `feedback_messages`）。
+  - 管理员后台（`/admin`）通过数据库函数 `public.is_admin()` 严格校验 JWT 顶层邮箱 `runkunwangray1020@gmail.com`，支持全站房源管控、导出 CSV 与留言箱处理。
 - **租期硬约束**：
   - 仅支持 **≤ 1 年（≤ 365 天）** 的学生二手转租。
   - 前端表单校验（`validateLeaseRange`）与 Supabase 数据库 `CHECK (end_date > start_date AND (end_date - start_date) <= 365)` 双重拦截。
@@ -57,6 +60,8 @@
   - `src/app/listings/[id]/page.tsx`：房源详情页与方案 A 联系方式解锁
   - `src/app/post/page.tsx`：发布 / 编辑房源（含 ≤ 365 天校验、前端压缩上传云图床）
   - `src/app/my-listings/page.tsx`：我的房源管理（已转出、30 天擦亮续期、编辑、删除）
+  - `src/app/contact/page.tsx`：联系作者与留言反馈页（小红书 `26816585015` 一键复制 + 免登录留言）
+  - `src/app/admin/page.tsx`：站长管理员后台（仅 `runkunwangray1020@gmail.com` 可进，数据看板 + 房源管控 + CSV 导出 + 留言箱）
   - `src/app/privacy/page.tsx`：隐私政策页（`/privacy`，满足 Google OAuth 生产发布要求）
   - `src/app/auth/callback/route.ts` & `src/middleware.ts`：Google OAuth 回调与会话刷新
   - `src/context/RRentContext.tsx`：状态中心、双模式数据读写与方案 A 限流解锁
@@ -105,6 +110,11 @@
 #### 2026-12-19 · 排查中国大陆微信打开被拦截问题并梳理后台查看入口
 - 线上库实测核验已有 2 位真实注册用户，整理了 Supabase 数据表/用户/图床与 Vercel Analytics 后台直达查看入口。
 - 定位中国用户反馈在微信内打开 `rrent.vercel.app` 出现「微信团队：申请恢复以下网页」的原因：`*.vercel.app` 公共免费域名后缀被微信安全系统大面积连坐风控，且国内网络直连 `*.vercel.app` 与 Google OAuth 登录受限。
+
+#### 2026-12-20 · v1.1.0 升级：新增 UPM/UKM、联系作者留言页与管理员后台
+- **学校片区扩展**：在 Supabase（迁移 `v1_1_upm_ukm_feedback_admin`）与前端同步新增 **`UPM 附近`**、**`UKM 附近`** 及其热门公寓列表，首页片区栏改为紧凑自适应折行布局，支持 `UM / Sunway / UPM / UKM` 四校筛选。
+- **联系作者（`/contact`）**：新增独立页面，展示作者小红书号 `26816585015`（一键复制）与免登录在线留言板，数据直存 Supabase 新表 `public.feedback_messages`，并在顶部导航、手机底部导航与页脚新增入口。
+- **管理员后台（`/admin`）**：基于 Supabase `public.is_admin()`（校验 JWT 顶层邮箱 `runkunwangray1020@gmail.com`）与合并 RLS 策略实现前后端双重鉴权；支持全站数据看板、各校分布、全站房源下架/续期/删除、查看房源联系方式、一键导出 UTF-8 BOM CSV 及留言箱已读/删除管理。
 
 ### 规划好的下一步（阶段三：解决国内访问、打磨体验与冷启动推广）
 

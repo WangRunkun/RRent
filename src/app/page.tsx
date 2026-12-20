@@ -19,6 +19,7 @@ import {
   RENT_FILTERS,
   ROOM_TYPE_SHORT,
   SCHOOL_AREAS,
+  SCHOOL_AREA_KEYS,
   getDaysBetween,
 } from "@/lib/constants";
 import type { GenderPref, RoomType, SchoolArea } from "@/lib/types";
@@ -47,11 +48,19 @@ export default function HomePage() {
   }, [listings]);
 
   const counts = useMemo(() => {
-    return {
+    const result: Record<AreaFilter, number> = {
       all: activeListings.length,
-      um: activeListings.filter((l) => l.schoolArea === "um").length,
-      sunway: activeListings.filter((l) => l.schoolArea === "sunway").length,
+      um: 0,
+      sunway: 0,
+      upm: 0,
+      ukm: 0,
     };
+    for (const item of activeListings) {
+      if (item.schoolArea in result) {
+        result[item.schoolArea] += 1;
+      }
+    }
+    return result;
   }, [activeListings]);
 
   const filteredListings = useMemo(() => {
@@ -135,7 +144,7 @@ export default function HomePage() {
               马来西亚学生专属 · 1 年内二手转租
             </div>
             <h1 className="mt-3 text-xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-              找 UM、Sunway 附近学生转租房
+              找 UM、Sunway、UPM、UKM 附近学生转租房
             </h1>
             <p className="mt-1.5 max-w-xl text-sm text-zinc-600">
               免登录直接看图看租期；严控租期不超过 1 年，微信 / WhatsApp / 小红书直连同学，拒绝僵尸房源。
@@ -155,17 +164,17 @@ export default function HomePage() {
         </div>
 
         {/* School Area Tabs */}
-        <div className="mt-5 grid grid-cols-3 gap-2 sm:max-w-md sm:gap-2.5">
+        <div className="mt-5 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setArea("all")}
-            className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 sm:text-sm ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2 sm:text-sm ${
               area === "all"
                 ? "border-[#0f766e] bg-[#0f766e] text-white shadow-xs"
                 : "border-[#eae7e1] bg-white text-zinc-700 hover:border-teal-300"
             }`}
           >
-            <span className="truncate">全部房源</span>
+            <span>全部房源</span>
             <span
               className={`text-[11px] font-normal ${
                 area === "all" ? "text-teal-100" : "text-zinc-400"
@@ -175,7 +184,7 @@ export default function HomePage() {
             </span>
           </button>
 
-          {(["um", "sunway"] as SchoolArea[]).map((areaKey) => {
+          {SCHOOL_AREA_KEYS.map((areaKey) => {
             const info = SCHOOL_AREAS[areaKey];
             const active = area === areaKey;
             return (
@@ -183,13 +192,13 @@ export default function HomePage() {
                 key={areaKey}
                 type="button"
                 onClick={() => setArea(areaKey)}
-                className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2.5 sm:text-sm ${
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-all sm:px-3.5 sm:py-2 sm:text-sm ${
                   active
                     ? "border-[#0f766e] bg-[#0f766e] text-white shadow-xs"
                     : "border-[#eae7e1] bg-white text-zinc-700 hover:border-teal-300"
                 }`}
               >
-                <span className="truncate">{info.label}</span>
+                <span>{info.label}</span>
                 <span
                   className={`text-[11px] font-normal ${
                     active ? "text-teal-100" : "text-zinc-400"

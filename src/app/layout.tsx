@@ -8,9 +8,9 @@ import { MobileTabBar } from "@/components/MobileTabBar";
 import { LoginModal } from "@/components/LoginModal";
 
 export const metadata: Metadata = {
-  title: "RRent · 马来西亚学生二手转租平台（UM / Sunway）",
+  title: "RRent · 马来西亚学生二手转租平台（UM / Sunway / UPM / UKM）",
   description:
-    "专为马来西亚学生打造的 1 年内二手房转租平台，按 UM 附近、Sunway 附近精准筛选，隐私保护直连微信、WhatsApp 与小红书。",
+    "专为马来西亚学生打造的 1 年内二手房转租平台，按 UM、Sunway、UPM、UKM 附近精准筛选，隐私保护直连微信、WhatsApp 与小红书。",
 };
 
 export default function RootLayout({
@@ -31,6 +31,12 @@ export default function RootLayout({
               </p>
               <div className="flex items-center gap-4">
                 <span>提示：请务必线下/视频看房并确认原房东同意转租后再支付押金</span>
+                <Link
+                  href="/contact"
+                  className="text-zinc-600 underline-offset-4 hover:text-[#0f766e] hover:underline"
+                >
+                  联系作者
+                </Link>
                 <Link
                   href="/privacy"
                   className="text-zinc-600 underline-offset-4 hover:text-[#0f766e] hover:underline"

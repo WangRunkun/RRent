@@ -1,5 +1,6 @@
 import type {
   DepositType,
+  FeedbackCategory,
   GenderPref,
   LandlordConsent,
   RoomType,
@@ -10,6 +11,21 @@ import type {
 export const MAX_LEASE_DAYS = 365;
 export const DAILY_CONTACT_UNLOCK_LIMIT = 10;
 export const LISTING_EXPIRE_DAYS = 30;
+export const ADMIN_EMAIL = "runkunwangray1020@gmail.com";
+export const AUTHOR_XIAOHONGSHU_ID = "26816585015";
+export const SCHOOL_AREA_KEYS: SchoolArea[] = ["um", "sunway", "upm", "ukm"];
+
+export function isAdminEmail(email?: string | null): boolean {
+  return (email ?? "").trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+export const FEEDBACK_CATEGORY_LABELS: Record<FeedbackCategory, string> = {
+  suggestion: "功能建议",
+  add_school: "申请新增学校",
+  bug: "问题报错",
+  cooperation: "合作联系",
+  other: "其他留言",
+};
 
 export const SCHOOL_AREAS: Record<
   SchoolArea,
@@ -51,6 +67,38 @@ export const SCHOOL_AREAS: Record<
       "Union Suites",
       "Greenfield Residence",
       "Sunway Lagoon View",
+    ],
+  },
+  upm: {
+    id: "upm",
+    label: "UPM 附近",
+    shortLabel: "UPM",
+    subtitle: "Serdang / The Mines / Seri Kembangan",
+    popularCondos: [
+      "South City",
+      "One South",
+      "Univ 360",
+      "East Lake",
+      "The Heritage",
+      "Sri Ixora",
+      "Vista Impiana",
+      "Pangsapuri Putra Raya",
+    ],
+  },
+  ukm: {
+    id: "ukm",
+    label: "UKM 附近",
+    shortLabel: "UKM",
+    subtitle: "Bangi / Kajang / Bandar Baru Bangi",
+    popularCondos: [
+      "Green Villa",
+      "Vista Emas",
+      "Savanna Executive Suites",
+      "Cerrado",
+      "Evo Soho",
+      "Tiara Imperio",
+      "Bangi Sentral",
+      "Villa Tropika",
     ],
   },
 };

@@ -1,4 +1,29 @@
-export type SchoolArea = "um" | "sunway";
+export type SchoolArea = "um" | "sunway" | "upm" | "ukm";
+
+export type FeedbackCategory =
+  | "suggestion"
+  | "add_school"
+  | "bug"
+  | "cooperation"
+  | "other";
+
+export interface FeedbackMessage {
+  id: string;
+  userId?: string;
+  senderName?: string;
+  senderContact?: string;
+  category: FeedbackCategory;
+  content: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface CreateFeedbackInput {
+  senderName: string;
+  senderContact: string;
+  category: FeedbackCategory;
+  content: string;
+}
 
 export type RoomType =
   | "master"

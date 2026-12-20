@@ -23,6 +23,7 @@ import {
   MAX_LEASE_DAYS,
   ROOM_TYPE_LABELS,
   SCHOOL_AREAS,
+  SCHOOL_AREA_KEYS,
   UTILITY_TYPE_LABELS,
   formatLeaseDuration,
   validateLeaseRange,
@@ -261,7 +262,7 @@ function PostListingFormInner() {
           {isEditing ? "编辑转租房源" : "发布二手转租房源"}
         </h1>
         <p className="mt-1 text-sm text-zinc-500">
-          仅面向马来西亚学生 1 年内二手转租，支持按 UM 附近 / Sunway 附近精准曝光。
+          仅面向马来西亚学生 1 年内二手转租，支持按 UM / Sunway / UPM / UKM 附近精准曝光。
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
@@ -270,8 +271,8 @@ function PostListingFormInner() {
             <label className="block text-sm font-bold text-zinc-900">
               1. 选择学校片区 *
             </label>
-            <div className="grid grid-cols-2 gap-3">
-              {(["um", "sunway"] as SchoolArea[]).map((key) => {
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              {SCHOOL_AREA_KEYS.map((key) => {
                 const info = SCHOOL_AREAS[key];
                 const active = schoolArea === key;
                 return (
@@ -279,16 +280,16 @@ function PostListingFormInner() {
                     key={key}
                     type="button"
                     onClick={() => setSchoolArea(key)}
-                    className={`rounded-2xl border p-4 text-left transition-all ${
+                    className={`rounded-2xl border p-3.5 text-left transition-all sm:p-4 ${
                       active
                         ? "border-[#0f766e] bg-teal-50/70 ring-1 ring-[#0f766e]"
                         : "border-[#eae7e1] bg-white hover:border-teal-300"
                     }`}
                   >
-                    <p className="text-base font-bold text-zinc-900">
+                    <p className="text-sm font-bold text-zinc-900 sm:text-base">
                       {info.label}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-500">
+                    <p className="mt-0.5 truncate text-[11px] text-zinc-500 sm:text-xs">
                       {info.subtitle}
                     </p>
                   </button>
@@ -553,7 +554,7 @@ function PostListingFormInner() {
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="介绍一下房间采光、家具、去 UM/Sunway 的通勤时间、室友情况和转租原因..."
+                placeholder="介绍一下房间采光、家具、去 UM/Sunway/UPM/UKM 的通勤时间、室友情况和转租原因..."
                 className="mt-1.5 w-full rounded-xl border border-[#eae7e1] bg-[#fafaf8] p-3.5 text-sm text-zinc-900 focus:border-[#0f766e] focus:bg-white focus:outline-none"
               />
             </div>
